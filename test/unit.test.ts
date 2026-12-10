@@ -54,7 +54,7 @@ describe("password store", () => {
     expect(getPassword("123456789")).toBe("secret-placeholder");
   });
 
-  test("file is created with mode 600", () => {
+  test.skipIf(process.platform === "win32")("file is created with mode 600", () => {
     setPassword("123456789", "pw");
     const mode = statSync(join(dir, "passwords.json")).mode & 0o777;
     expect(mode).toBe(0o600);
@@ -360,6 +360,18 @@ describe("CLI parsing + dispatch", () => {
     const { deps, calls } = spyDeps();
     buildParser(["connect", "123456789"], deps).parse();
     expect((calls.connect[0] as { pw?: string }).pw).toBeUndefined();
+  });
+
+  test("connect forwards a Vault KV reference and field", () => {
+    const { deps, calls } = spyDeps();
+    buildParser(["c", "123456789", "--vault", "secret/rustdesk/123456789", "--vault-field", "passcode"], deps).parse();
+    expect(calls.connect[0]).toMatchObject({
+      id: "123456789",
+      pw: undefined,
+      vault: "secret/rustdesk/123456789",
+      vaultField: "passcode",
+      rememberPassword: false,
+    });
   });
 
   test("click-xy parses numbers", () => {

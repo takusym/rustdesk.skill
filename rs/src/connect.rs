@@ -103,7 +103,7 @@ pub fn connect(run: &mut Run, id: &str, pw_arg: Option<&str>, remember: bool, fr
         None => match store.remembered(id)? {
             Some(pw) => pw,
             None => {
-                return Err(Stop::known(3, format!("no password for id {id}; pass one (rds c {id} <pw>) or save it with --remember-password")));
+                return Err(Stop::known(3, format!("no password for id {id}; pass one, use --vault <path>, or save it with --remember-password")));
             }
         },
     };

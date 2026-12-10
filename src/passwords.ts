@@ -7,6 +7,7 @@
 // NOTE: this is plaintext-on-disk, same trust model as ~/.ssh keys or winrpc's
 // token file — protected by filesystem perms, not encryption. Documented in README.
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -57,6 +58,25 @@ export function setPassword(id: string, pw: string): void {
 
 export class NoPasswordError extends Error {}
 
+/** Read one field from HashiCorp Vault KV using the caller's Vault CLI login. */
+export function readVaultPassword(path: string, field = "password"): string {
+  if (!path.trim() || path.trimStart().startsWith("-") || !field.trim()) {
+    throw new NoPasswordError("Provide a Vault KV path and a non-empty password field name.");
+  }
+  const res = spawnSync("vault", ["kv", "get", `-field=${field}`, path], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if ((res.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    throw new NoPasswordError("Install and authenticate the HashiCorp Vault CLI to use --vault.");
+  }
+  if (res.status !== 0 || !res.stdout) {
+    throw new NoPasswordError("Vault password lookup failed. Check your Vault login, KV path, and field.");
+  }
+  // Vault's -field output has no trailing newline. Keep the value verbatim.
+  return res.stdout;
+}
+
 /**
  * Resolve which password to use for a connect:
  *   explicit arg → remembered → throw NoPasswordError.
@@ -71,6 +91,6 @@ export function resolvePassword(
   const remembered = store[id];
   if (remembered) return remembered;
   throw new NoPasswordError(
-    `no password for id ${id}; pass one (rds c ${id} <pw>) or save it with --remember-password`,
+    `no password for id ${id}; pass one, use --vault <path>, or save it with --remember-password`,
   );
 }

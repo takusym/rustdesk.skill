@@ -27,7 +27,7 @@ echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin�
 ## コマンド
 | コマンド | エイリアス | 説明(せつめい) |
 |---|---|---|
-| `rustdesk-skill connect <id> [pw] [--remember-password] [--new]` | `rds c <id> [pw] ...` | RustDesk web を開(ひら)き `<id>` に接続(せつぞく)。`pw` 指定(してい)で入力(にゅうりょく)、`--remember-password` で `<id>` 用(よう)に保存(ほぞん)。**`pw` 省略(しょうりゃく)で記憶(きおく)済(ず)みパスワードを使用(しよう)**。 |
+| `rustdesk-skill connect <id> [pw] [--remember-password] [--vault <path>] [--new]` | `rds c <id> [pw] ...` | RustDesk web を開(ひら)き `<id>` に接続(せつぞく)。`pw` 指定(してい)で入力(にゅうりょく)、`--remember-password` で保存(ほぞん)。`--vault` は認証(にんしょう)済(ず)みの HashiCorp Vault CLI で KV パスの `password` フィールドを読(よ)む。`--vault-field` でフィールド名(めい)を指定(してい)可(か)。`pw` と `--vault` を省略(しょうりゃく)すると保存済(ほぞんず)みパスワードを使用(しよう)。 |
 | `rds screenshot [file]` | `rds ss` | 現(げん)リモート canvas の PNG。 |
 | `rds ocr [--json] [--lang ja,en]` | | canvas を OCR → `{text, conf, x, y, w, h}` の一覧(いちらん)。 |
 | `rds click "<text>" [--nth N]` | | OCR で `<text>` を探(さが)し中心(ちゅうしん)をクリック。 |
@@ -42,6 +42,7 @@ echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin�
 ```bash
 rds c 123456789 <password> --remember-password      # 接続(せつぞく)＋pw 保存(ほぞん)
 rds c 123456789                                      # 記憶(きおく) pw で再接続(さいせつぞく)
+rds c 123456789 --vault secret/rustdesk/123456789     # Vault から今回(こんかい)の接続用(せつぞくよう)に取得(しゅとく)
 rds ocr --json                                       # 画面(がめん)上(じょう)の全(ぜん)テキスト＋box
 rds click "OK"                                        # 「OK」ボタンをテキストでクリック
 rds click-xy 685 315 && rds type "hello"              # 座標(ざひょう)クリック → 入力(にゅうりょく)

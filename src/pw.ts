@@ -75,7 +75,7 @@ export class PwNotFoundError extends Error {}
  * Run a raw @playwright/cli command, scoped to the resolved session. Throws on
  * non-zero unless opts.allowFail.
  */
-export function pw(args: string[], opts: { allowFail?: boolean } = {}): PwResult {
+export function pw(args: string[], opts: { allowFail?: boolean; sensitive?: boolean } = {}): PwResult {
   const { cmd, prefix } = pwCmd();
   const session = resolveSessionName();
   const full = [...prefix, `-s=${session}`, ...args];
@@ -99,6 +99,9 @@ export function pw(args: string[], opts: { allowFail?: boolean } = {}): PwResult
     stderr: res.stderr ?? "",
   };
   if (!opts.allowFail && out.status !== 0) {
+    if (opts.sensitive) {
+      throw new Error(`playwright-cli ${args[0]} failed while entering the password (exit ${out.status})`);
+    }
     throw new Error(
       `playwright-cli ${args[0]} failed (exit ${out.status}): ${out.stderr || out.stdout || res.error?.message || "unknown error"}`,
     );
@@ -211,8 +214,8 @@ export function scroll(dy: number): void {
 }
 
 /** Type text into the focused field (no shift-mangling protection here — caller decides). */
-export function typeText(text: string): void {
-  pw(["type", text]);
+export function typeText(text: string, opts: { sensitive?: boolean } = {}): void {
+  pw(["type", text], opts);
 }
 
 /** Press a single key chord, e.g. "Enter" or "ctrl+c". */
