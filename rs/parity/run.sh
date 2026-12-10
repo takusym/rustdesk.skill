@@ -20,7 +20,7 @@
 #                       case's directory, or `/`
 #   PARITY_NO_GIT=1     PATH holds the stand-ins (but git) and a link to
 #                       bun, and nothing else of the machine
-#   PARITY_NO_PW=1      no playwright-cli among the stand-ins
+#   PARITY_NO_PW=1      stand-in bunx for a missing playwright-cli
 #   PARITY_NO_OCR=1     no python3 among the stand-ins
 #   PARITY_NO_CLIP=1    no xclip and no pbcopy among the stand-ins
 #   PARITY_STDOUT=gone  stdout a pipe whose reader has gone away
@@ -54,7 +54,11 @@ stand_in() {
   printf '#!/bin/sh\nexec "%s" "%s/shim.mjs" %s "$@"\n' "$node" "$here" "$2" > "$shims/$1"
   chmod +x "$shims/$1"
 }
-if [ "${PARITY_NO_PW:-}" != 1 ]; then stand_in playwright-cli pw; fi
+if [ "${PARITY_NO_PW:-}" = 1 ]; then
+  stand_in bunx bunx
+else
+  stand_in playwright-cli pw
+fi
 if [ "${PARITY_NO_OCR:-}" != 1 ]; then stand_in python3 ocr; fi
 if [ "${PARITY_NO_CLIP:-}" != 1 ]; then
   stand_in xclip xclip

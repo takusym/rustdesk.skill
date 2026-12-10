@@ -12,7 +12,7 @@ rds click "OK"                                        # click by text
 ```
 
 - **Usage / commands**: see [SKILL.md](./SKILL.md)
-- **Browser backend**: [`@playwright/cli`](https://www.npmjs.com/package/@playwright/cli) (Microsoft's official CLI). Install once with `bun add -g @playwright/cli`, or run via `RDS_PW_BIN="bunx @playwright/cli"`, or point `RDS_PW_BIN` at any binary.
+- **Browser backend** uses Microsoft's [`@playwright/cli`](https://www.npmjs.com/package/@playwright/cli). `rds` looks for `playwright-cli` on PATH and falls back to `bunx @playwright/cli` or `bun x @playwright/cli`. Set `RDS_PW_BIN` to override discovery.
 - **Session name** (required): each command scopes its browser to a named session so repeated commands reuse one tab. Set `RDS_SESSION_NAME` in `./.env.local` or inline (`RDS_SESSION_NAME=<name> rds ...`). In an interactive terminal, `rds` offers a default from your git repo/branch (falling back to the folder name), lets you edit it, and can save it to `.env.local`.
 - ⚠️ **Keyboard caveat**: RustDesk web mangles shift-chars on a JP-layout remote (`@`→`2`, `+`→`=`, capitals→lowercase). For clean shell access prefer **Tailscale + SSH**; this tool is for GUI/canvas interaction. See SKILL.md.
 

@@ -279,7 +279,7 @@ S("a repository with GIT_DIR elsewhere", ["scroll", "5"], { setup: ["git init -q
 const FAIL = (sub, answer) => ({ pw: { [sub]: answer } });
 add("pw: found on PATH by its name", ["scroll", "5"], { env: { RDS_PW_BIN: null }, needs: ["path"] });
 add("pw: RDS_PW_BIN of blanks is not set", ["scroll", "5"], { env: { RDS_PW_BIN: "   " }, needs: ["path"] });
-add("pw: not on PATH", ["scroll", "5"], { env: { RDS_PW_BIN: null, PARITY_NO_PW: "1", PARITY_NO_GIT: "1" }, needs: ["path"] });
+add("pw: falls back to bunx when playwright-cli is missing", ["scroll", "5"], { env: { RDS_PW_BIN: null, PARITY_NO_PW: "1", PARITY_NO_GIT: "1" }, needs: ["path"] });
 add("pw: RDS_PW_BIN names a file that is not there", ["scroll", "5"], { env: { RDS_PW_BIN: "<ROOT>/nowhere/playwright-cli" } });
 add("pw: RDS_PW_BIN names a program that is nowhere on PATH", ["scroll", "5"], { env: { RDS_PW_BIN: "rds-parity-no-such-program" } });
 add("pw: RDS_PW_BIN with blanks around and between", ["scroll", "5"], { env: { RDS_PW_BIN: " \tnode  <REPO>/rs/parity/shim.mjs　pw " } });

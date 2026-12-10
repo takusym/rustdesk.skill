@@ -37,9 +37,20 @@ import { resolveSessionName } from "./session";
 function pwCmd(): { cmd: string; prefix: string[] } {
   const raw = process.env.RDS_PW_BIN?.trim();
   if (raw) {
+    if (Bun.which(raw)) return { cmd: raw, prefix: [] };
     const parts = raw.split(/\s+/);
     return { cmd: parts[0], prefix: parts.slice(1) };
   }
+
+  const installed = Bun.which("playwright-cli");
+  // Windows npm can expose only a batch shim, which spawnSync cannot run directly.
+  if (installed && !(process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(installed))) {
+    return { cmd: installed, prefix: [] };
+  }
+  const bunx = Bun.which("bunx");
+  if (bunx) return { cmd: bunx, prefix: ["@playwright/cli"] };
+  const bun = Bun.which("bun");
+  if (bun) return { cmd: bun, prefix: ["x", "@playwright/cli"] };
   return { cmd: "playwright-cli", prefix: [] };
 }
 

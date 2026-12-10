@@ -9,6 +9,7 @@
 // role   stands in for
 //   pw     playwright-cli (rs/parity/run.sh puts a `playwright-cli` that runs
 //          this first on PATH; a case can also name it in RDS_PW_BIN)
+//   bunx   package-runner fallback for @playwright/cli
 //   ocr    python3, which the TypeScript starts with ocr/ocr.py or
 //          ocr/ocr-mac.py, the PNG and the language
 //   xclip  xclip, for `paste` on Linux
@@ -55,7 +56,11 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const [role, ...args] = process.argv.slice(2);
+const [launcher, ...args] = process.argv.slice(2);
+const role = launcher === "bunx" ? "pw" : launcher;
+if (launcher === "bunx" && args.shift() !== "@playwright/cli") {
+  throw new Error("Expected bunx to run @playwright/cli");
+}
 const logFile = process.env.PARITY_LOG;
 if (!logFile) {
   process.stderr.write("shim.mjs: PARITY_LOG is not set\n");

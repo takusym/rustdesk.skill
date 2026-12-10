@@ -2720,7 +2720,7 @@
    }
   },
   {
-   "name": "pw: not on PATH",
+   "name": "pw: falls back to bunx when playwright-cli is missing",
    "args": [
     "scroll",
     "5"

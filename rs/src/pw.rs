@@ -25,17 +25,29 @@ pub struct PwResult {
     pub stdout: String,
 }
 
-/// `pwCmd()`: RDS_PW_BIN, split at white space, else `playwright-cli`.
-fn pw_cmd(run: &Run) -> (String, Vec<String>) {
+/// `pwCmd()`: explicit override, PATH install, then Bun's package runner.
+fn pw_cmd(run: &Run) -> R<(String, Vec<String>)> {
     if let Some(raw) = run.machine.var("RDS_PW_BIN") {
         let raw = js::trim(&raw);
         if !raw.is_empty() {
+            if matches!(proc::find(run.machine, raw), Ok(Found::Program(_))) {
+                return Ok((raw.into(), Vec::new()));
+            }
             let mut parts = raw.split(js::is_space).filter(|part| !part.is_empty()).map(String::from);
             let cmd = parts.next().unwrap_or_default();
-            return (cmd, parts.collect());
+            return Ok((cmd, parts.collect()));
         }
     }
-    ("playwright-cli".into(), Vec::new())
+    if matches!(proc::find(run.machine, "playwright-cli")?, Found::Program(_)) {
+        return Ok(("playwright-cli".into(), Vec::new()));
+    }
+    if matches!(proc::find(run.machine, "bunx")?, Found::Program(_)) {
+        return Ok(("bunx".into(), vec!["@playwright/cli".into()]));
+    }
+    if matches!(proc::find(run.machine, "bun")?, Found::Program(_)) {
+        return Ok(("bun".into(), vec!["x".into(), "@playwright/cli".into()]));
+    }
+    Ok(("playwright-cli".into(), Vec::new()))
 }
 
 /// `sessionDir()`: RDS_SESSION_DIR, else <tmpdir>/rustdesk-skill, made when
@@ -71,7 +83,7 @@ fn acts(sub: &str) -> bool {
 
 /// `pw(args, { allowFail })`
 pub fn pw(run: &mut Run, args: &[&str], allow_fail: bool) -> R<PwResult> {
-    let (cmd, prefix) = pw_cmd(run);
+    let (cmd, prefix) = pw_cmd(run)?;
     let session = session::resolve(run)?;
     let mut full = prefix;
     full.push(format!("-s={session}"));

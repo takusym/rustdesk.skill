@@ -14,13 +14,12 @@ RustDesk web client V2 は **Flutter canvas**（DOM 無(な)し）なので、�
 
 ## 必要(ひつよう)なもの（Requirements）
 - **Bun**（実行(じっこう)ランタイム）
-- **`@playwright/cli`**（Microsoft 公式(こうしき)、bin 名(めい) `playwright-cli`）— browser backend。`bun add -g @playwright/cli` で導入(どうにゅう)、または `RDS_PW_BIN="bunx @playwright/cli"` で実行(じっこう)、任意(にんい)の binary を `RDS_PW_BIN` で指定(してい)も可(か)。未(み)導入(どうにゅう)だと `rds` は明確(めいかく)なエラーで止(と)まる。初回(しょかい) `open` で browser が download される場合(ばあい)あり（`RDS_PW_BROWSER=chrome` で system Chrome を使用(しよう)）。
+- **`@playwright/cli`**（Microsoft 公式(こうしき)）— PATH の `playwright-cli` を探(さが)し、見(み)つからなければ `bunx @playwright/cli` または `bun x @playwright/cli` で実行(じっこう)。`RDS_PW_BIN` で上書(うわが)き可(か)。初回(しょかい) `open` で browser が download される場合(ばあい)あり（`RDS_PW_BROWSER=chrome` で system Chrome を使用(しよう)）。
 - **`RDS_SESSION_NAME`**（session 名(めい)・実質(じっしつ)必須(ひっす)）— 各(かく) command は名前付(なまえつ)き session（`-s=<name>`）に browser を紐付(ひもづ)け、連続(れんぞく) command が同(おな)じ tab を再利用(さいりよう)する。`./.env.local` に `RDS_SESSION_NAME=<name>` を書(か)くか inline（`RDS_SESSION_NAME=<name> rds ...`）で指定(してい)。**TTY なら** git repo/branch（無(な)ければ folder 名(めい)）を既定(きてい)値(ち)として提示(ていじ)→編集(へんしゅう)可(か)→`.env.local` に保存(ほぞん)も可(か)。非(ひ)対話(たいわ)時(じ)は既定(きてい)値(ち)を使(つか)い一行(いちぎょう) note を出(だ)す。
 - **OCR backend**（`ocr` / `click` 用(よう)）: macOS は標準(ひょうじゅん)の **Vision**（追加(ついか)不要(ふよう)）、それ以外(いがい)は **PaddleOCR**（`pip install paddleocr`、Python）。`--ocr` / `RDS_OCR` で選択(せんたく)。
 
 ## インストール
 ```bash
-bun add -g @playwright/cli                     # browser backend（未(み)導入(どうにゅう)の場合(ばあい)）
 cd rustdesk.skill && bun install && bun link   # rustdesk-skill / rds が PATH に
 echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin（任意(にんい)・TTY なら自動(じどう)提示(ていじ)）
 ```
