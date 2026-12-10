@@ -34,8 +34,8 @@ pub fn run(run: &mut Run, command: &Command) -> R<()> {
             Ok(())
         }
         Command::Status => status(run),
-        Command::Ocr { json, lang, backend } => ocr_command(run, *json, lang, *backend),
-        Command::Click { text, nth, contains, backend, lang } => click(run, text, *nth, *contains, *backend, lang),
+        Command::Ocr { json, lang, backend } => ocr_command(run, *json, lang.as_deref().unwrap_or_default(), *backend),
+        Command::Click { text, nth, contains, backend, lang } => click(run, text, *nth, *contains, *backend, lang.as_deref().unwrap_or_default()),
         Command::Paste { text } => paste(run, text),
         Command::Connect { id, pw, remember, fresh } => crate::connect::connect(run, id, pw.as_deref(), *remember, *fresh),
     }

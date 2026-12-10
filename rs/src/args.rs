@@ -38,8 +38,8 @@ impl Backend {
 pub enum Command {
     Connect { id: String, pw: Option<String>, remember: bool, fresh: bool },
     Screenshot { file: Option<String> },
-    Ocr { json: bool, lang: String, backend: Option<Backend> },
-    Click { text: String, nth: Option<u32>, contains: bool, backend: Option<Backend>, lang: String },
+    Ocr { json: bool, lang: Option<String>, backend: Option<Backend> },
+    Click { text: String, nth: Option<u32>, contains: bool, backend: Option<Backend>, lang: Option<String> },
     ClickXy { x: f64, y: f64 },
     Move { x: f64, y: f64 },
     Scroll { dy: f64 },
@@ -186,7 +186,7 @@ pub fn recognise(args: &[String]) -> Option<Command> {
         }
         "ocr" => {
             let p = parse(rest, &[opt("json", Kind::Flag), opt("lang", Kind::Text), opt("ocr", Kind::Choice)], 0, 0, false)?;
-            Command::Ocr { json: p.flag("json"), lang: p.value("lang").unwrap_or("ja,en").to_string(), backend: backend(&p) }
+            Command::Ocr { json: p.flag("json"), lang: p.value("lang").map(str::to_string), backend: backend(&p) }
         }
         "click" => {
             let opts = [opt("nth", Kind::Count), opt("contains", Kind::Flag), opt("ocr", Kind::Choice), opt("lang", Kind::Text)];
@@ -196,7 +196,7 @@ pub fn recognise(args: &[String]) -> Option<Command> {
                 nth: p.value("nth").and_then(count),
                 contains: p.flag("contains"),
                 backend: backend(&p),
-                lang: p.value("lang").unwrap_or("ja,en").to_string(),
+                lang: p.value("lang").map(str::to_string),
             }
         }
         "click-xy" | "move" => {
@@ -251,10 +251,10 @@ pub fn describe(command: &Command) -> String {
             format!("connect {{\"id\":{}{pw},\"rememberPassword\":{remember},\"fresh\":{fresh}}}", s(id))
         }
         Command::Screenshot { file } => format!("screenshot {}", file.as_ref().map(|f| s(f)).unwrap_or("null".into())),
-        Command::Ocr { json, lang, backend: b } => format!("ocr {{\"json\":{json}{},\"lang\":{}}}", backend(b), s(lang)),
+        Command::Ocr { json, lang, backend: b } => format!("ocr {{\"json\":{json}{},\"lang\":{}}}", backend(b), s(lang.as_deref().unwrap_or("ja,en"))),
         Command::Click { text, nth, contains, backend: b, lang } => {
             let nth = nth.map(|n| format!("\"nth\":{n},")).unwrap_or_default();
-            format!("clickText {} {{{nth}\"contains\":{contains}{},\"lang\":{}}}", s(text), backend(b), s(lang))
+            format!("clickText {} {{{nth}\"contains\":{contains}{},\"lang\":{}}}", s(text), backend(b), s(lang.as_deref().unwrap_or("ja,en")))
         }
         Command::ClickXy { x, y } => format!("clickXY {} {}", num(*x), num(*y)),
         Command::Move { x, y } => format!("move {} {}", num(*x), num(*y)),
@@ -283,7 +283,7 @@ mod tests {
         assert_eq!(line(&["c", "0123", "pw", "--new"]), Some(Command::Connect { id: "0123".into(), pw: Some("pw".into()), remember: false, fresh: true }));
         assert_eq!(
             line(&["click", "--nth=2", "OK", "--ocr", "vision", "--lang", "en"]),
-            Some(Command::Click { text: "OK".into(), nth: Some(2), contains: false, backend: Some(Backend::Vision), lang: "en".into() })
+            Some(Command::Click { text: "OK".into(), nth: Some(2), contains: false, backend: Some(Backend::Vision), lang: Some("en".into()) })
         );
         assert_eq!(line(&["move", "1.5", "-2"]), Some(Command::Move { x: 1.5, y: -2.0 }));
     }

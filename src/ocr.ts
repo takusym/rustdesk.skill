@@ -108,11 +108,16 @@ export function runOcr(
   const backend = opts.backend || resolveBackend();
   const script = join(OCR_DIR, backend === "vision" ? "ocr-mac.py" : "ocr.py");
   if (!existsSync(script)) throw new Error(`OCR script missing: ${script}`);
-  const lang = langArg(backend, opts.lang || "ja,en");
-  const res = spawnSync("python3", [script, pngPath, lang], { encoding: "utf8" });
+  const lang = langArg(backend, opts.lang || process.env.RDS_OCR_LANG?.trim() || "ja,en");
+  const python = process.env.RDS_PYTHON?.trim() ||
+    (process.platform === "win32" ? Bun.which("python") || "python3" : "python3");
+  const res = spawnSync(python, [script, pngPath, lang], { encoding: "utf8" });
+  if ((res.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+    throw new Error(`OCR needs Python 3. Install it or set RDS_PYTHON to its executable path.`);
+  }
   if (res.status !== 0) {
     throw new Error(
-      `OCR (${backend}) failed: ${res.stderr || res.error?.message || "unknown error"}`,
+      `OCR (${backend}, ${lang}) failed: ${res.stderr?.trim() || res.error?.message || "unknown error"}`,
     );
   }
   let raw: RawBox[];

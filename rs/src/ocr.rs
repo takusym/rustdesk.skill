@@ -133,19 +133,28 @@ fn run_ocr_raw(run: &mut Run, png: &str, backend: Backend, lang: &str) -> R<Raw>
     if fs::metadata(&script).is_err() {
         return Err(Stop::error(format!("OCR script missing: {script}")));
     }
-    let lang = lang_arg(backend, if lang.is_empty() { "ja,en" } else { lang })?;
+    let default_lang = run.machine.var("RDS_OCR_LANG");
+    let lang = if lang.is_empty() {
+        default_lang.as_deref().map(js::trim).filter(|lang| !lang.is_empty()).unwrap_or("ja,en")
+    } else {
+        lang
+    };
+    let lang = lang_arg(backend, lang)?;
     let name = backend.name();
-    let not_found = || Stop::error(format!("OCR ({name}) failed: Executable not found in $PATH: \"python3\""));
-    let program = match proc::find(run.machine, "python3")? {
+    let python = run.machine.var("RDS_PYTHON");
+    let python = python.as_deref().map(js::trim).filter(|name| !name.is_empty()).unwrap_or("python3");
+    let not_found = || Stop::error("OCR needs Python 3. Install it or set RDS_PYTHON to its executable path.");
+    let failed = |what: &str| Stop::error(format!("OCR ({name}, {lang}) failed: {what}"));
+    let program = match proc::find(run.machine, python)? {
         Found::Program(program) => program,
         Found::Missing => return Err(not_found()),
     };
     let live = run.is_live();
-    let output = match proc::start(run.machine, &program, &[script, png.to_string(), lang], None, None) {
+    let output = match proc::start(run.machine, &program, &[script, png.to_string(), lang.clone()], None, None) {
         Ok(started) => started.finish().map_err(|_| Stop::HandBack)?,
         Err(_) if !live => return Err(Stop::HandBack),
         Err(NotStarted::Missing) => return Err(not_found()),
-        Err(NotStarted::Said(message)) => return Err(Stop::error(format!("OCR ({name}) failed: {message}"))),
+        Err(NotStarted::Said(message)) => return Err(failed(&message)),
         Err(NotStarted::Other) => return Err(Stop::HandBack),
     };
     // Before the first act the JavaScript takes this step again: a stream
@@ -154,13 +163,9 @@ fn run_ocr_raw(run: &mut Run, png: &str, backend: Backend, lang: &str) -> R<Raw>
         return Err(Stop::HandBack);
     }
     if output.status != Some(0) {
-        let error = output.error_message("python3");
-        let what = if !output.stderr.is_empty() {
-            output.stderr.clone()
-        } else {
-            error.unwrap_or_else(|| "unknown error".into())
-        };
-        return Err(Stop::error(format!("OCR ({name}) failed: {what}")));
+        let error = output.error_message(python);
+        let stderr = js::trim(&output.stderr);
+        return Err(failed(if stderr.is_empty() { error.as_deref().unwrap_or("unknown error") } else { stderr }));
     }
     let text = if output.stdout.is_empty() { "[]" } else { &output.stdout };
     let parsed = if live { json::parse_js(text) } else { json::parse(text) };
@@ -305,9 +310,9 @@ pub fn ocr_js(run: &mut Run) -> R<Vec<JsBox>> {
     let (png, width, height) = shot_for_ocr(run)?;
     let backend = resolve_backend(run, None)?;
     if !run.is_live() {
-        return Ok(run_ocr(run, &png, backend, "ja,en", width, height)?.into_iter().map(JsBox::from).collect());
+        return Ok(run_ocr(run, &png, backend, "", width, height)?.into_iter().map(JsBox::from).collect());
     }
-    match run_ocr_raw(run, &png, backend, "ja,en")? {
+    match run_ocr_raw(run, &png, backend, "")? {
         Raw::Parsed(raw) => normalize_js(&raw, width, height),
         Raw::NotJson(message) => Err(Stop::error(message)),
     }

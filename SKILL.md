@@ -16,7 +16,7 @@ RustDesk web client V2 は **Flutter canvas**（DOM 無(な)し）なので、�
 - **Bun**（実行(じっこう)ランタイム）
 - **`@playwright/cli`**（Microsoft 公式(こうしき)）— PATH の `playwright-cli` を探(さが)し、見(み)つからなければ `bunx @playwright/cli` または `bun x @playwright/cli` で実行(じっこう)。`RDS_PW_BIN` で上書(うわが)き可(か)。初回(しょかい) `open` で browser が download される場合(ばあい)あり（`RDS_PW_BROWSER=chrome` で system Chrome を使用(しよう)）。
 - **`RDS_SESSION_NAME`**（session 名(めい)・実質(じっしつ)必須(ひっす)）— 各(かく) command は名前付(なまえつ)き session（`-s=<name>`）に browser を紐付(ひもづ)け、連続(れんぞく) command が同(おな)じ tab を再利用(さいりよう)する。`./.env.local` に `RDS_SESSION_NAME=<name>` を書(か)くか inline（`RDS_SESSION_NAME=<name> rds ...`）で指定(してい)。**TTY なら** git repo/branch（無(な)ければ folder 名(めい)）を既定(きてい)値(ち)として提示(ていじ)→編集(へんしゅう)可(か)→`.env.local` に保存(ほぞん)も可(か)。非(ひ)対話(たいわ)時(じ)は既定(きてい)値(ち)を使(つか)い一行(いちぎょう) note を出(だ)す。
-- **OCR backend**（`ocr` / `click` 用(よう)）: macOS は標準(ひょうじゅん)の **Vision**（追加(ついか)不要(ふよう)）、それ以外(いがい)は **PaddleOCR**（`pip install paddleocr`、Python）。`--ocr` / `RDS_OCR` で選択(せんたく)。
+- **OCR backend**（`connect` / `ocr` / `click` 用(よう)）— macOS は **Vision**、それ以外(いがい)は **PaddleOCR**（`python -m pip install -r ocr/requirements.txt`）。PaddleOCR 3.7 以降(いこう)は日本語(にほんご)・英語(えいご)・中国語(ちゅうごくご)に **PP-OCRv6 Medium** を使(つか)い、初回(しょかい)にモデルをダウンロードする。`RDS_PYTHON` で Python のパス、`--ocr` / `RDS_OCR` で backend を指定(してい)。既定(きてい)は `ja,en`。`RDS_OCR_LANG=en` または `RDS_OCR_LANG=zh` で変更(へんこう)できる。`ocr` / `click` の `--lang` が優先(ゆうせん)される。
 
 ## インストール
 ```bash

@@ -128,7 +128,7 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
       (y) =>
         y
           .option("json", { type: "boolean", default: false })
-          .option("lang", { type: "string", default: "ja,en" })
+          .option("lang", { type: "string", default: process.env.RDS_OCR_LANG?.trim() || "ja,en" })
           .option("ocr", { choices: ["paddle", "vision"] as const, describe: "OCR backend" }),
       (a) =>
         guard(() => {
@@ -156,7 +156,7 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
           .option("nth", { type: "number", describe: "1-based index when ambiguous" })
           .option("contains", { type: "boolean", default: false, describe: "Substring match" })
           .option("ocr", { choices: ["paddle", "vision"] as const })
-          .option("lang", { type: "string", default: "ja,en" }),
+          .option("lang", { type: "string", default: process.env.RDS_OCR_LANG?.trim() || "ja,en" }),
       (a) =>
         guard(() => {
           const box = deps.clickText(String(a.text), {
