@@ -117,6 +117,14 @@ jobs:
         [1] [native:linux,darwin] [handback:win32] rds key hyper+x => unknown modifier: hyper
         [4] [native:linux,darwin] [handback:win32] rds type Secret@1 => shift-requiring chars [S@]
         [3] [native:linux,darwin] [handback:win32] rustdesk-skill connect 123456789 => no password for id 123456789
+      # On a machine with node and no bun, only what the binary answers itself
+      # works; the rest is TypeScript, which needs bun. On Windows the binary
+      # hands every command back, so there is nothing to run there.
+      smoke-node-only: |
+        [on:linux,darwin] rds list => []
+        [on:linux,darwin] [1] [native] rds key hyper+x => unknown modifier: hyper
+        [on:linux,darwin] [4] [native] rds type Secret@1 => shift-requiring chars [S@]
+        [on:linux,darwin] [3] [native] rustdesk-skill connect 123456789 => no password for id 123456789
 
   # Only in a run started by hand on main with `publish` on, and only once the
   # whole build (every platform's binary, the parity proof, the pack and the
@@ -176,3 +184,11 @@ jobs:
         [1] [native:linux,darwin] [handback:win32] rds key hyper+x => unknown modifier: hyper
         [4] [native:linux,darwin] [handback:win32] rds type Secret@1 => shift-requiring chars [S@]
         [3] [native:linux,darwin] [handback:win32] rustdesk-skill connect 123456789 => no password for id 123456789
+      # On a machine with node and no bun, only what the binary answers itself
+      # works; the rest is TypeScript, which needs bun. On Windows the binary
+      # hands every command back, so there is nothing to run there.
+      smoke-node-only: |
+        [on:linux,darwin] rds list => []
+        [on:linux,darwin] [1] [native] rds key hyper+x => unknown modifier: hyper
+        [on:linux,darwin] [4] [native] rds type Secret@1 => shift-requiring chars [S@]
+        [on:linux,darwin] [3] [native] rustdesk-skill connect 123456789 => no password for id 123456789
