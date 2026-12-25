@@ -90,6 +90,37 @@ export function passwordDialogPresent(boxes: Box[]): boolean {
 }
 
 /**
+ * Is something other than RustDesk's own screens on display, so that no password
+ * dialog is to come? Not while it says it is connecting: the dialog follows that.
+ * Pure & unit-tested.
+ */
+export function remoteScreenPresent(boxes: Box[]): boolean {
+  if (boxes.length === 0 || passwordDialogPresent(boxes) || homeScreenPresent(boxes)) return false;
+  return !findAny(boxes, ["RustDesk", "接続中", "Connecting", "お待ちください", "Please wait"]);
+}
+
+/** How long connect keeps looking for the dialog, and then for the remote screen. */
+function connectWaitMs(): number {
+  const raw = process.env.RDS_CONNECT_WAIT_MS?.trim() ?? "";
+  return /^[0-9]{1,7}$/.test(raw) ? Number(raw) : 10_000;
+}
+
+/**
+ * Look until there is an answer or the wait is over. The time counts to the START of
+ * a look, so one that began within it counts however slow OCR is; at least one look.
+ */
+function poll<T>(look: () => T | undefined): T | undefined {
+  const wait = connectWaitMs();
+  const start = performance.now();
+  for (;;) {
+    const began = performance.now() - start;
+    const found = look();
+    if (found !== undefined || began >= wait) return found;
+    Bun.sleepSync(250);
+  }
+}
+
+/**
  * Pick the password INPUT field box: mentions パスワード/password but is not the
  * dialog title ("...必要"/"required") nor the 記憶/remember checkbox, preferring the
  * row just below the title. Pure & unit-tested.
@@ -108,12 +139,15 @@ export function pickPasswordField(boxes: Box[], title?: Box): Box | undefined {
 }
 
 /**
- * Handle the password dialog: click the field, type the password (local UI → no
- * mangling), optionally tick 記憶する, click OK.
+ * Wait for the password dialog, then handle it: click the field, type the password
+ * (local UI → no mangling), optionally tick 記憶する, click OK.
  */
 export function handlePasswordDialog(pw: string, remember: boolean, sensitive = false): boolean {
-  const boxes = ocr();
-  if (!passwordDialogPresent(boxes)) return false;
+  const boxes = poll(() => {
+    const seen = ocr();
+    return passwordDialogPresent(seen) || remoteScreenPresent(seen) ? seen : undefined;
+  });
+  if (!boxes || !passwordDialogPresent(boxes)) return false;
 
   // Focus the password input. Prefer the field's own OCR box — the "パスワード" /
   // "Password" placeholder that is NOT the dialog title ("...が必要です" /
@@ -197,13 +231,14 @@ export function connect(opts: ConnectOptions): ConnectResult {
   enterId(opts.id);
   triggerConnect();
 
-  // The dialog may take a moment; we attempt once (callers can re-run connect).
+  // The dialog may take a moment: this waits for it (RDS_CONNECT_WAIT_MS).
   const handled = handlePasswordDialog(pw, !!opts.rememberPassword, opts.vault !== undefined);
 
   if (opts.rememberPassword) setPassword(opts.id, pw);
   recordRecent(opts.id);
 
-  const connected = detectConnected();
+  // Once the password is in, the remote screen takes a moment too.
+  const connected = handled ? (poll(() => detectConnected() || undefined) ?? false) : detectConnected();
   return {
     ok: true,
     id: opts.id,

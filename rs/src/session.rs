@@ -1,6 +1,6 @@
-//! src/session.ts: the name of the playwright-cli session, asked for again
-//! by every step (`resolveSessionName` in `pw()`), so a step that has no
-//! RDS_SESSION_NAME starts git twice and prints its note each time.
+//! src/session.ts: the name of the playwright-cli session, asked for by
+//! every step (`resolveSessionName` in `pw()`). Without RDS_SESSION_NAME the
+//! first step starts git twice and prints a note; the others reuse the name.
 //!
 //! The question on a terminal (both stdin and stdout one) is not ported:
 //! there every command that would ask goes back (the runtime check in
@@ -82,6 +82,9 @@ pub fn resolve(run: &mut Run) -> R<String> {
             return Ok(sanitize(name));
         }
     }
+    if let Some(name) = &run.session {
+        return Ok(name.clone());
+    }
     let default = match git_default(run)? {
         Some(name) => name,
         None => sanitize(js::basename(&run.machine.cwd)),
@@ -100,6 +103,7 @@ pub fn resolve(run: &mut Run) -> R<String> {
     run.error_line(&format!(
         "[rustdesk-skill] RDS_SESSION_NAME not set; using \"{default}\" (from git/cwd). Set RDS_SESSION_NAME in ./.env.local or inline to pin it."
     ));
+    run.session = Some(default.clone());
     Ok(default)
 }
 

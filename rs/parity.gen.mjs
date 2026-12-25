@@ -68,17 +68,26 @@ const CONFIG = (dir = "<HOME>/.config/rustdesk-skill") =>
 // ── cases ────────────────────────────────────────────────────────────────────
 
 const cases = [];
+/** A playwright-cli older than run-code: a gesture is taken in single steps. */
+const OLD = { "run-code": { code: 1, err: "Unknown command: run-code\n\n", out: "Usage: playwright-cli <command>\n" } };
+/** The commands that send gestures, and the steps they fall back to. */
+const GESTURES = ["move", "click-xy", "click", "key", "c", "connect"];
+const STEPS = ["screenshot", "eval:viewport", "mousemove", "mousedown", "mouseup", "keydown", "press", "keyup"];
 /**
  * One case. o.env: on top of RDS_SESSION_NAME=parity and RDS_PW_BIN=<the
- * stand-in> (null takes one out). o.pw, o.ocr, o.clip: the stand-ins'
+ * stand-in> (null takes one out), and for connect RDS_CONNECT_WAIT_MS=0 (it
+ * looks once for the password dialog, so how often does not hang on time). A
+ * gesture whose o.pw answers one of STEPS is for a playwright-cli without
+ * run-code (OLD), unless o.pw says what run-code does. o.pw, o.ocr, o.clip: the stand-ins'
  * answers. o.after: what to look at, on top of the log of calls. o.back: why
  * the case reaches the JavaScript (text, or per system). o.cd: PARITY_CD.
  * o.needs: stand-ins the case relies on finding on PATH (`path`), which
  * Windows does not run (see "systems").
  */
 function add(name, args, o = {}) {
-  const env = { RDS_SESSION_NAME: "parity", RDS_PW_BIN: PW, ...(o.env || {}) };
-  if (o.pw) env.PARITY_PW = JSON.stringify(o.pw);
+  const env = { RDS_SESSION_NAME: "parity", RDS_PW_BIN: PW, ...(["c", "connect"].includes(args[0]) ? { RDS_CONNECT_WAIT_MS: "0" } : {}), ...(o.env || {}) };
+  const old = o.pw && GESTURES.includes(args[0]) && STEPS.some((step) => step in o.pw);
+  if (o.pw) env.PARITY_PW = JSON.stringify(old ? { ...OLD, ...o.pw } : o.pw);
   if (o.ocr) env.PARITY_OCR = JSON.stringify(o.ocr);
   if (o.clip) env.PARITY_CLIP = JSON.stringify(o.clip);
   if (o.cd) env.PARITY_CD = o.cd;
@@ -242,13 +251,24 @@ add("runtime: project file: a list", ["list"], { files: { "jsconfig.json": "[]" 
 add("runtime: project file: a byte order mark", ["list"], { files: { "package.json": "\ufeff{}" }, back: PF });
 add("runtime: project file: a directory", ["list"], { setup: ["mkdir package.json"], back: PF });
 add("runtime: BUN_OPTIONS", ["list"], { env: { BUN_OPTIONS: "--smol" }, back: "a variable that steers bun" });
-add("runtime: NODE_OPTIONS", ["list"], { env: { NODE_OPTIONS: "" }, back: "a variable that steers bun" });
+add("runtime: NODE_ENV", ["list"], { env: { NODE_ENV: "development" }, back: "a variable that steers bun" });
+add("runtime: LD_PRELOAD", ["list"], { env: { LD_PRELOAD: "" }, back: "a variable for the loader that starts bun" });
+const NO_MATTER = { NODE_OPTIONS: "--max-old-space-size=4096", NODE_EXTRA_CA_CERTS: "<ROOT>/no-such-ca.pem", LD_LIBRARY_PATH: "<ROOT>/lib" };
+for (const [name, value] of Object.entries(NO_MATTER)) {
+  add(`runtime: ${name} is no matter`, ["list"], { env: { [name]: value }, setup: RECENTS('["1"]') });
+  add(`runtime: ${name} empty`, ["list"], { env: { [name]: "" } });
+  add(`runtime: .env sets ${name}`, ["list"], { files: { ".env": `${name}=/x\n` }, back: "bun loads it, and it steers bun" });
+}
+for (const value of ["--inspect", "--require ./none.js", "--import=./none.mjs", "--no-such-option"]) add(`runtime: NODE_OPTIONS of ${value}, which bun does not read`, ["list"], { env: { NODE_OPTIONS: value }, setup: RECENTS('["1"]') });
+for (const args of [["scroll", "5"], ["key", "ctrl+c"], ["type", "x"], ["move", "1", "2"], ["click-xy", "1", "2"], ["ss"], ["disconnect"], ["status"], ["ocr"], ["click", "OK"], ["paste", "x"], ["c", "1", "pw"]]) {
+  const needs = { status: ["ocr"], ocr: ["ocr"], click: ["ocr"], c: ["ocr"], paste: ["clip"] }[args[0]];
+  add(`runtime: all three that are no matter, ${args[0]}`, args, { env: { ...NO_MATTER, PARITY_SHOW: Object.keys(NO_MATTER).join(" ") }, ocr: { boxes: [{ text: "OK", confidence: 0.9, x1: 10, y1: 20, x2: 50, y2: 40 }] }, ...(needs ? { needs } : {}) });
+}
 add("runtime: BUN_INSTALL is no matter", ["list"], { env: { BUN_INSTALL: "<ROOT>/bun" } });
 add("runtime: NODE_PATH, which pnpm sets, is no matter", ["list"], { env: { NODE_PATH: "<ROOT>/node_modules" } });
 add("runtime: .env sets NODE_PATH", ["list"], { files: { ".env": "NODE_PATH=/x\n" }, back: "bun loads it, and it steers bun" });
 add("runtime: FORCE_COLOR", ["scroll", "5"], { env: { FORCE_COLOR: "1" }, back: "FORCE_COLOR makes console.error red" });
 add("runtime: NO_COLOR on pipes", ["scroll", "5"], { env: { NO_COLOR: "1", RDS_SESSION_NAME: null } });
-add("runtime: LD_LIBRARY_PATH", ["list"], { env: { LD_LIBRARY_PATH: "" }, back: "a variable for the loader that starts bun" });
 add("runtime: scroll with stdout on a terminal", ["scroll", "5"], { tty: "stdout", back: "on a terminal console.error is red" });
 add("runtime: scroll with stderr on a terminal", ["scroll", "5"], { tty: "stderr", back: "on a terminal console.error is red" });
 add("runtime: scroll on a terminal, no session name, not saved", ["scroll", "5"], { tty: true, env: { RDS_SESSION_NAME: null }, stdin: [["[cwd]: [cwd] ", "my sess\n"], ["[Y/n]:", "n\n"]], after: [FILES], back: "on a terminal the TypeScript asks for the session name" });
@@ -273,7 +293,8 @@ S("a repository whose folder has a space", ["scroll", "5"], { setup: ["mkdir 'my
 S("a folder named in Japanese only", ["scroll", "5"], { setup: ["mkdir 日本語"], cd: "日本語" });
 S("no git", ["scroll", "5"], { env: { PARITY_NO_GIT: "1" } });
 S("in the root directory", ["scroll", "5"], { cd: "/", skip: { win32: "the root of a drive in Git Bash is not one directory" } });
-S("asked again by every step", ["key", "ctrl+shift+a"], { setup: [GIT, COMMIT] });
+S("asked once for every step", ["key", "ctrl+shift+a"], { setup: [GIT, COMMIT], pw: OLD });
+S("asked once for every step, .env.local cannot be read as a name", ["click-xy", "1", "2"], { files: { ".env.local": "RDS_SESSION_NAME=\n" }, pw: OLD });
 S("a repository with GIT_DIR elsewhere", ["scroll", "5"], { setup: ["git init -q -b other <ROOT>/elsewhere"], env: { GIT_DIR: "<ROOT>/elsewhere/.git" } });
 
 // ═══════════════════════════ playwright-cli ═══════════════════════════
@@ -324,6 +345,11 @@ add("key: a key named __proto__", ["key", "__proto__"], { back: "a name Object.p
 add("key: the Kelvin sign", ["key", "bacKquote"], { back: "toLowerCase turns it into ASCII: not ported" });
 add("key: keydown fails", ["key", "ctrl+shift+x"], FAIL("keydown", [{}, { code: 1, err: "no\n" }]));
 add("key: press fails after the modifiers", ["key", "ctrl+x"], FAIL("press", { code: 4 }));
+add("key: the batch fails: not taken again in steps", ["key", "ctrl+shift+x"], FAIL("run-code", { code: 1, out: '### Error\nkeyboard.press: Unknown key: "x"\n' }));
+add("key: a key named like the missing command", ["key", "ctrl+shift+Unknown command: run-code"], FAIL("run-code", { code: 1, out: '### Error\nkeyboard.press: Unknown key: "Unknown command: run-code"\n' }));
+add("key: quotes and a backslash in a chord", ["key", 'ctrl+alt+"\\`${x}\'']);
+add("key: a chord on a playwright-cli without run-code", ["key", "ctrl+shift+k"], { pw: OLD });
+add("key: bunx says something before it says run-code is unknown", ["key", "ctrl+shift+k"], FAIL("run-code", { code: 1, err: "Saved lockfile\nUnknown command: run-code\n" }));
 add("key: without a session name", ["key", "alt+F4"], { env: { RDS_SESSION_NAME: null } });
 
 for (const text of ["hello-123.4/5", "日本語 テキスト", "two\nlines", "a b c", "", "Ａ fullwidth", "'quoted'", "x=y;z"]) add(`type: ${JSON.stringify(text)}`, ["type", text]);
@@ -378,8 +404,8 @@ add("move: a viewport with fractions", ["move", "333", "333"], { pw: { screensho
 add("move: a viewport that is a list", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW("### Result\n[1000, 500]\n") } });
 add("move: a viewport that is null", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW("### Result\nnull\n") } });
 add("move: a viewport given twice", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW('### Result\n{"w": 1, "h": 1, "w": 1000, "h": 500}\n') } });
-add("move: a viewport given in strings", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW('### Result\n{"w": "1000", "h": "500"}\n') }, back: "JavaScript's arithmetic on a string: not ported", late: true });
-add("move: a viewport too large to be a number", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW('### Result\n{"w": 1e400, "h": 500}\n') }, back: "a coordinate that is not finite: not ported", late: true });
+add("move: a viewport given in strings", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW('### Result\n{"w": "1000", "h": "500"}\n') } });
+add("move: a viewport too large to be a number", ["move", "10", "20"], { pw: { screenshot: { png: [2000, 1000] }, ...VIEW('### Result\n{"w": 1e400, "h": 500}\n') } });
 add("move: a PNG of width 0", ["move", "10", "20"], { pw: { screenshot: { png: [0, 0] } } });
 add("move: the viewport step fails", ["move", "10", "20"], { pw: { "eval:viewport": { code: 1, err: "eval broke\n" } } });
 add("move: the screenshot step fails", ["move", "10", "20"], { pw: { screenshot: { code: 7 } } });
@@ -388,6 +414,11 @@ add("move: no screenshot file", ["move", "10", "20"], { pw: { screenshot: { png:
 add("move: without a session name", ["move", "1", "2"], { env: { RDS_SESSION_NAME: null } });
 add("click-xy: clicks", ["click-xy", "685", "315"]);
 add("click-xy: a retina screenshot", ["click-xy", "685", "315"], { pw: { screenshot: { png: [2560, 1440] } } });
+add("move: on a playwright-cli without run-code", ["move", "1.5", "2.5"], { pw: OLD });
+add("move: the batch fails: not taken again in steps", ["move", "10", "20"], { pw: { "run-code": { code: 1, out: "### Error\nno page\n" } } });
+add("click-xy: on a playwright-cli without run-code", ["click-xy", "685", "315"], { pw: OLD });
+add("click-xy: the batch fails: not taken again in steps", ["click-xy", "1", "1"], { pw: { "run-code": { code: 1, err: "down\n" } } });
+add("click-xy: the batch is killed: not taken again in steps", ["click-xy", "1", "1"], { pw: { "run-code": { kill: "SIGKILL" } }, skip: { win32: "no signals" } });
 add("click-xy: mousedown fails", ["click-xy", "1", "1"], { pw: { mousedown: { code: 1, err: "down\n" } } });
 add("click-xy: mouseup fails", ["click-xy", "1", "1"], { pw: { mouseup: { code: 9 } } });
 
@@ -473,6 +504,8 @@ add("click: an empty text with --contains", ["click", "", "--contains"], CLICK);
 add("click: a capital sigma", ["click", "ΣΑΣ"], { ...CLICK, back: "Σ, whose lower case depends on its neighbours: not ported", late: true });
 add("click: on a retina screenshot", ["click", "接続する"], { ...CLICK, pw: { screenshot: { png: [2560, 1440] } } });
 add("click: --ocr vision --lang en", ["click", "OK", "--ocr", "vision", "--lang", "en", "--nth", "1"], CLICK);
+add("click: on a playwright-cli without run-code", ["click", "Cancel"], { ...CLICK, pw: OLD });
+add("click: the batch fails", ["click", "Cancel"], { ...CLICK, pw: { "run-code": { code: 1, err: "nope\n" } } });
 add("click: the click fails", ["click", "Cancel"], { ...CLICK, pw: { mousedown: { code: 1, err: "nope\n" } } });
 add("click: the second screenshot fails", ["click", "Cancel"], { ...CLICK, pw: { screenshot: [{}, { code: 1, err: "second\n" }] } });
 add("click: OCR fails", ["click", "Cancel"], { ...OCR, ocr: { code: 1, err: "bad\n" } });
@@ -499,6 +532,17 @@ C("no password, none remembered", ["connect", "123456789"]);
 C("an empty password, none remembered", ["c", "123456789", ""]);
 C("a password, nothing on the screen", ["c", "123456789", "pw-placeholder"]);
 C("the whole way: home, connect, password dialog, remote", ["c", "123456789", "pw-placeholder"], FLOW);
+C("the whole way on a playwright-cli without run-code, which is asked once", ["c", "123456789", "pw-placeholder"], { ...FLOW, pw: OLD });
+// With the wait it has by itself: how often it looks is what is on the screen.
+const WAITS = { env: { RDS_CONNECT_WAIT_MS: null } };
+const CONNECTING = { boxes: [pbox("接続中...", 600, 300)] };
+const LATE = [{ boxes: HOME_SCREEN }, { boxes: [pbox("接続", 700, 135, 40, 18)] }, { boxes: HOME_SCREEN }, CONNECTING, {}, { boxes: DIALOG }];
+C("the password dialog comes late, and the remote screen after it", ["c", "1", "pw"], { ...WAITS, ocr: [...LATE, { boxes: DIALOG }, { boxes: REMOTE }] });
+C("the dialog comes late: without the wait it is missed", ["c", "1", "pw"], { ocr: [...LATE, { boxes: REMOTE }] });
+C("no dialog, the remote screen is there: no waiting", ["c", "1", "pw"], { ...WAITS, ocr: [{}, {}, { boxes: REMOTE }] });
+C("OCR fails while it waits", ["c", "1", "pw"], { ...WAITS, ocr: [{}, {}, { boxes: HOME_SCREEN }, { code: 1, err: "ocr died\n" }] });
+C("RDS_CONNECT_WAIT_MS in blanks, from .env.local", ["c", "1", "pw"], { ...WAITS, files: { ".env.local": "RDS_CONNECT_WAIT_MS=' 0 '\n" }, ocr: LATE });
+C("RDS_CONNECT_WAIT_MS that is no number is the default", ["c", "1", "pw"], { env: { RDS_CONNECT_WAIT_MS: "5s" }, ocr: [...LATE, { boxes: REMOTE }] });
 C("the whole way, remembering the password", ["c", "123456789", "Pw@placeholder", "--remember-password"], FLOW);
 C("the remembered password", ["c", "123456789"], { ...FLOW, setup: PASSWORDS('{"123456789": "remembered-pw", "b": "x", "5": "y"}') });
 C("a remembered password that is empty", ["c", "123456789"], { setup: PASSWORDS('{"123456789": ""}') });
@@ -584,7 +628,7 @@ V("click: mousemove prints 1,000,500 bytes", ["click", "OK"], { ...OCR, ocr: { b
 VC("--new, a viewport in strings", ["c", "1", "pw", "--new"], { ocr: [{ boxes: HOME_SCREEN }, {}, {}, {}], pw: { screenshot: { png: [2560, 1440] }, ...VIEW('### Result\n{"w": "1280", "h": "720"}\n') } });
 VC("not on the client, a viewport too large", ["c", "1", "pw"], { ocr: [{ boxes: HOME_SCREEN }, {}, {}, {}], pw: { ...URL('"about:blank"'), ...VIEW('### Result\n{"w": 1e400, "h": 720}\n') } });
 VC("--new, a viewport of true", ["c", "1", "pw", "--new"], { ocr: [{ boxes: HOME_SCREEN }, {}, {}, {}], pw: VIEW('### Result\n{"w": true, "h": true}\n') });
-VC("already on the client, a viewport in strings (before any act)", ["c", "1", "pw"], { ocr: { boxes: HOME_SCREEN }, pw: VIEW('### Result\n{"w": "1280", "h": "720"}\n'), back: "a viewport in strings before the first act: handed back", late: true });
+VC("already on the client, a viewport in strings", ["c", "1", "pw"], { ocr: { boxes: HOME_SCREEN }, pw: VIEW('### Result\n{"w": "1280", "h": "720"}\n') });
 
 VC("--new, a box without text at the second OCR", ["c", "1", "pw", "--new"], { ocr: [{}, { out: '[{"x1": 5}]' }, {}, {}] });
 VC("--new, OCR output that is an object at the second OCR", ["c", "1", "pw", "--new"], { ocr: [{}, { out: '{"text": "a"}' }, {}, {}] });

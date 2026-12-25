@@ -12,7 +12,9 @@
 //! its fixed texts whatever script is on screen, and the field of the
 //! password dialog is picked with JavaScriptCore's own sort.
 
-use crate::commands::{detect_connected, password_dialog_present};
+use std::time::{Duration, Instant};
+
+use crate::commands::{detect_connected, password_dialog_present, remote_screen_present};
 use crate::js;
 use crate::jssort;
 use crate::ocr::{self, JsBox};
@@ -69,9 +71,35 @@ fn trigger_connect(run: &mut Run) -> R<()> {
     Ok(())
 }
 
+/// `connectWaitMs()`
+fn connect_wait(run: &Run) -> Duration {
+    let raw = run.machine.var("RDS_CONNECT_WAIT_MS").unwrap_or_default();
+    let raw = js::trim(&raw);
+    let plain = (1..=7).contains(&raw.len()) && raw.bytes().all(|b| b.is_ascii_digit());
+    Duration::from_millis(if plain { raw.parse().unwrap_or(10_000) } else { 10_000 })
+}
+
+/// `poll(look)`
+fn poll<T>(run: &mut Run, mut look: impl FnMut(&mut Run) -> R<Option<T>>) -> R<Option<T>> {
+    let wait = connect_wait(run);
+    let start = Instant::now();
+    loop {
+        let began = start.elapsed();
+        let found = look(run)?;
+        if found.is_some() || began >= wait {
+            return Ok(found);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 /// `handlePasswordDialog(pw, remember)`
 fn handle_password_dialog(run: &mut Run, password: &str, remember: bool) -> R<bool> {
-    let boxes = ocr::ocr_js(run)?;
+    let seen = poll(run, |run| {
+        let seen = ocr::ocr_js(run)?;
+        Ok((password_dialog_present(&seen)? || remote_screen_present(&seen)?).then_some(seen))
+    })?;
+    let Some(boxes) = seen else { return Ok(false) };
     if !password_dialog_present(&boxes)? {
         return Ok(false);
     }
@@ -143,7 +171,11 @@ pub fn connect(run: &mut Run, id: &str, pw_arg: Option<&str>, remember: bool, fr
         store::set_password(run, id, &password)?;
     }
     store::record_recent(run, id)?;
-    let connected = detect_connected(run)?;
+    let connected = if handled {
+        poll(run, |run| Ok(detect_connected(run)?.then_some(true)))?.unwrap_or(false)
+    } else {
+        detect_connected(run)?
+    };
     let note = if handled { "password dialog handled" } else { "no password dialog observed" };
     run.print_json(&format!("{{\n  \"ok\": true,\n  \"id\": {},\n  \"connected\": {connected},\n  \"note\": \"{note}\"\n}}\n", js::json_string(id)));
     Ok(())
