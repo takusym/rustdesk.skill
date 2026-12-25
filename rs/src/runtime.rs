@@ -7,11 +7,14 @@
 //! - takes options and switches from variables named for it, for Node, for
 //!   the libraries inside it and for the dynamic loader that starts it
 //!   (BUN_*, NODE_*, MIMALLOC_*, ICU_*, LD_*, DYLD_*): any of them but
-//!   BUN_INSTALL, which bun's installer puts in every profile, and NODE_PATH
-//!   hands back. NODE_PATH only adds places to look for a module that the
-//!   package's own node_modules lacks, and pnpm's script of every command
-//!   sets it: behind pnpm nothing would be answered here, and a machine
-//!   without bun could run nothing at all.
+//!   BUN_INSTALL, which bun's installer puts in every profile, and those in
+//!   `NO_MATTER` hands back. NODE_PATH only adds places to look for a module
+//!   that the package's own node_modules lacks, and pnpm's script of every
+//!   command sets it: behind pnpm nothing would be answered here, and a
+//!   machine without bun could run nothing at all. bun does not read
+//!   NODE_OPTIONS; NODE_EXTRA_CA_CERTS counts for TLS alone, which no command
+//!   uses; LD_LIBRARY_PATH says where bun's libraries are found, not what it
+//!   does. What the command starts gets all of them, as from bun.
 //!   So does FORCE_COLOR, which makes console.error red on a pipe;
 //! - reads `bunfig.toml` in the current directory, `~/.bunfig.toml` and
 //!   `$XDG_CONFIG_HOME/.bunfig.toml`: any of them there hands back;
@@ -81,11 +84,14 @@ pub fn tmpdir_from(var: impl Fn(&str) -> Option<String>) -> String {
     dir
 }
 
+/// Variables with such a name that change nothing about what is answered here.
+const NO_MATTER: [&str; 4] = ["NODE_PATH", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "LD_LIBRARY_PATH"];
+
 /// Variables bun, Node's layer, its allocator, ICU or the dynamic loader
 /// read for themselves, and FORCE_COLOR.
 fn for_the_runtime(upper: &str) -> bool {
     upper != "BUN_INSTALL"
-        && upper != "NODE_PATH"
+        && !NO_MATTER.contains(&upper)
         && (["BUN_", "NODE_", "MIMALLOC_", "ICU_", "LD_", "DYLD_"].iter().any(|start| upper.starts_with(start)) || upper == "FORCE_COLOR")
 }
 
@@ -94,7 +100,8 @@ fn for_the_runtime(upper: &str) -> bool {
 fn changes_the_runtime(key: &str) -> bool {
     let upper = key.to_ascii_uppercase();
     for_the_runtime(&upper)
-        || matches!(upper.as_str(), "HOME" | "USERPROFILE" | "PATH" | "PATHEXT" | "TMPDIR" | "TMP" | "TEMP" | "TZ" | "NO_COLOR" | "BUN_INSTALL" | "NODE_PATH")
+        || NO_MATTER.contains(&upper.as_str())
+        || matches!(upper.as_str(), "HOME" | "USERPROFILE" | "PATH" | "PATHEXT" | "TMPDIR" | "TMP" | "TEMP" | "TZ" | "NO_COLOR" | "BUN_INSTALL")
         || upper.starts_with("XDG_")
         || upper.starts_with("RUSTDESK_SKILL_")
         || upper.starts_with("RUSTIFY_")
@@ -324,7 +331,7 @@ mod tests {
     fn anything_bun_would_interpret_goes_back() {
         for text in [
             "A=$HOME/x", "A=\"a\\nb\"", "A=\"unterminated", "A=`x`", "A=it's", "export A=1", " A=1", "A =1", "A", "A.B=1", "A=1\nA=2",
-            "\u{feff}A=1", "NODE_ENV=production", "NODE_PATH=/x", "BUN_ENV=test", "PATH=/x", "HOME=/x", "TZ=Asia/Tokyo", "TMPDIR=/x", "XDG_CONFIG_HOME=/x",
+            "\u{feff}A=1", "NODE_ENV=production", "NODE_PATH=/x", "NODE_OPTIONS=--inspect", "NODE_EXTRA_CA_CERTS=/x", "LD_LIBRARY_PATH=/x", "BUN_ENV=test", "PATH=/x", "HOME=/x", "TZ=Asia/Tokyo", "TMPDIR=/x", "XDG_CONFIG_HOME=/x",
             "RUSTDESK_SKILL_NO_NATIVE=1", "FORCE_COLOR=1", "NO_COLOR=1", "LD_PRELOAD=x", "A=a\\b", "A=\"a\\b\"",
         ] {
             assert_eq!(parse_plain_dotenv(text), Err(HandBack), "{text:?}");
@@ -369,10 +376,10 @@ mod tests {
 
     #[test]
     fn variables_for_the_runtime() {
-        for name in ["BUN_OPTIONS", "NODE_ENV", "NODE_OPTIONS", "MIMALLOC_VERBOSE", "ICU_DATA", "BUN_INSTALL_CACHE_DIR", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FORCE_COLOR"] {
+        for name in ["BUN_OPTIONS", "NODE_ENV", "NODE_NO_WARNINGS", "NODE_TLS_REJECT_UNAUTHORIZED", "MIMALLOC_VERBOSE", "ICU_DATA", "BUN_INSTALL_CACHE_DIR", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FORCE_COLOR"] {
             assert!(for_the_runtime(name), "{name}");
         }
-        for name in ["BUN_INSTALL", "NODE_PATH", "HOME", "NO_COLOR", "RDS_PW_BIN", "NODENV_ROOT"] {
+        for name in ["BUN_INSTALL", "NODE_PATH", "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "LD_LIBRARY_PATH", "HOME", "NO_COLOR", "RDS_PW_BIN", "NODENV_ROOT"] {
             assert!(!for_the_runtime(name), "{name}");
         }
     }

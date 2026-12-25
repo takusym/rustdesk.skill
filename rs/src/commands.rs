@@ -105,6 +105,14 @@ pub fn home_screen_present(boxes: &[JsBox]) -> R<bool> {
     Ok(ocr::find_any_js(boxes, &HOME_SCREEN)?.is_some())
 }
 
+/// `remoteScreenPresent(boxes)`
+pub fn remote_screen_present(boxes: &[JsBox]) -> R<bool> {
+    if boxes.is_empty() || password_dialog_present(boxes)? || home_screen_present(boxes)? {
+        return Ok(false);
+    }
+    Ok(ocr::find_any_js(boxes, &["RustDesk", "接続中", "Connecting", "お待ちください", "Please wait"])?.is_none())
+}
+
 /// `detectConnected()`
 pub fn detect_connected(run: &mut Run) -> R<bool> {
     let boxes = ocr::ocr_js(run)?;

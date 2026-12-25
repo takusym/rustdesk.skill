@@ -57,6 +57,6 @@ RustDesk web は raw key event を転送(てんそう)する。**JP layout の r
 - **Driver = web+playwright+ocr**（pluggable。将来(しょうらい) native client driver も）。backend は `@playwright/cli`（`playwright-cli`）を `src/pw.ts` で wrap。唯一(ゆいいつ)の shell out 箇所(かしょ)なので差(さ)し替(か)え容易(ようい)。
 - `@playwright/cli` 制御(せいぎょ)の Chrome → `rustdesk.com/web`。命名(めいめい) session（`-s=<name>`）で連続(れんぞく) command が同(おな)じ browser を共有(きょうゆう)。
 - canvas screenshot（`--hires` = device px）→ OCR backend（`ocr/ocr.py` PaddleOCR、fallback `ocr/ocr-mac.py` macOS Vision）→ 位置(いち)付(つ)きテキスト JSON。
-- 接続(せつぞく)フロー: リモートID 入力(にゅうりょく) → → クリック → 「パスワードが必要(ひつよう)です」ダイアログ処理(しょり)（pw type/paste・`--remember-password` なら「記憶(きおく)する」チェック・OK）。
+- 接続(せつぞく)フロー: リモートID 入力(にゅうりょく) → → クリック → 「パスワードが必要(ひつよう)です」ダイアログ処理(しょり)（pw type/paste・`--remember-password` なら「記憶(きおく)する」チェック・OK）。ダイアログと、その後(ご)のリモート画面(がめん)をそれぞれ最大(さいだい) 10 秒(びょう)待(ま)つ（`RDS_CONNECT_WAIT_MS` で変更(へんこう)、`0` は 1 回(かい)だけ確認(かくにん)）。
 - パスワード保存(ほぞん): `~/.config/rustdesk-skill/passwords.json`（ID 毎(ごと)、mode 600）。
 - session 名(めい)解決(かいけつ): `src/session.ts`。`RDS_SESSION_NAME`（env / `.env.local`）→ TTY なら git repo/branch（無(な)ければ folder 名(めい)）を提示(ていじ)・編集(へんしゅう)・`.env.local` 保存(ほぞん)→ 非(ひ)対話(たいわ)は既定(きてい)値(ち)＋note。`RDS_SESSION_DIR` で screenshot 一時(いちじ)出力(しゅつりょく)先(さき)、`RDS_PW_BIN` で backend binary を上書(うわが)き。

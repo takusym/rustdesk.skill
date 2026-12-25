@@ -17,12 +17,13 @@
 //   screenshot --hires --filename=<abs> -> save PNG (device px via --hires)
 //   mousemove <x> <y> / mousedown / mouseup / mousewheel <dx> <dy>
 //   type "<text>" / press <Key> / keydown <Key> / keyup <Key>
+//   run-code "<async page => …>"     -> several of the mouse/key steps in one process
 //   goto <url> / open <url>          -> NAVIGATES (only connect may call these)
 //
 // COORDINATE INVARIANT: playwright mouse.* uses CSS px; `screenshot --hires` outputs
 // device px (= CSS px * devicePixelRatio). On retina Macs DPR=2, so they differ. We
 // make SCREENSHOT PX the one canonical space (what OCR sees and what click-xy
-// accepts) and convert to CSS px in exactly ONE place: moveScreenshotPx(). Never mix
+// accepts) and convert to CSS px in exactly ONE place: pointer(). Never mix
 // them. (Passing --hires keeps this identical to the previous device-px behavior.)
 
 import { spawnSync } from "node:child_process";
@@ -193,19 +194,87 @@ export function screenshotToCss(
   return { x: Math.round(sx * scaleX), y: Math.round(sy * scaleY) };
 }
 
-/** Move the pointer to a SCREENSHOT-px coordinate (converts to CSS px internally). */
-export function moveScreenshotPx(sx: number, sy: number): void {
+/**
+ * Pause between the parts of a batched gesture: pointer there / button down /
+ * button up, modifiers down / key / modifiers up. Sent back to back, a remote app
+ * may miss them; one process per step used to leave far longer gaps by itself.
+ */
+const HOLD_MS = 50;
+
+/**
+ * The run-code source of a move (and click) at a SCREENSHOT-px coordinate. A --hires
+ * screenshot is CSS px * devicePixelRatio, so no screenshot is needed to convert.
+ * The button is released even if the hold fails. Pure & unit-tested.
+ */
+export function pointerCode(sx: number, sy: number, click: boolean): string {
+  // String(), not JSON.stringify: NaN must not become 0. And it must not reach
+  // mouse.move, which takes the next position from the last: every later move would fail.
+  const move =
+    `const d = await page.evaluate(() => window.devicePixelRatio) || 1; ` +
+    `const x = Math.round(${String(sx)} / d), y = Math.round(${String(sy)} / d); ` +
+    `if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('not a coordinate: ' + x + ', ' + y); ` +
+    `await page.mouse.move(x, y);`;
+  if (!click) return `async page => { ${move} }`;
+  return (
+    `async page => { ${move} await page.waitForTimeout(${HOLD_MS}); ` +
+    `try { await page.mouse.down(); await page.waitForTimeout(${HOLD_MS}); } finally { await page.mouse.up(); } }`
+  );
+}
+
+/**
+ * The run-code source of a key pressed with modifiers. Every modifier that went down
+ * goes up again, whatever fails in between. Pure & unit-tested.
+ */
+export function chordCode(key: string, mods: string[]): string {
+  return (
+    `async page => { const held = []; let failed; ` +
+    `try { for (const m of ${JSON.stringify(mods)}) { held.unshift(m); await page.keyboard.down(m); } ` +
+    `await page.waitForTimeout(${HOLD_MS}); await page.keyboard.press(${JSON.stringify(key)}); await page.waitForTimeout(${HOLD_MS}); } ` +
+    `finally { for (const m of held) await page.keyboard.up(m).catch(e => { failed = failed || e; }); } ` +
+    `if (failed) throw failed; }`
+  );
+}
+
+/** Set once playwright-cli has said it has no run-code (one older than that command). */
+let noRunCode = false;
+
+/**
+ * Run a batched gesture in one playwright-cli process. False only if playwright-cli
+ * does not know the command, so nothing was done and the caller takes the single
+ * steps. Any other failure throws: the gesture may have acted, never repeat it.
+ */
+function runCode(code: string): boolean {
+  if (noRunCode) return false;
+  try {
+    pw(["run-code", code]);
+    return true;
+  } catch (e) {
+    if (!(e instanceof Error) || !/(\): |\n)Unknown command: run-code/.test(e.message)) throw e;
+    noRunCode = true;
+    return false;
+  }
+}
+
+/** Move to (and click at) a SCREENSHOT-px coordinate (converts to CSS px internally). */
+function pointer(sx: number, sy: number, click: boolean): void {
+  if (runCode(pointerCode(sx, sy, click))) return;
   const { width, height } = screenshotPng();
   const vp = viewport();
   const { x, y } = screenshotToCss(sx, sy, width, height, vp.w || width, vp.h || height);
   pw(["mousemove", String(x), String(y)]);
+  if (!click) return;
+  pw(["mousedown"]);
+  pw(["mouseup"]);
+}
+
+/** Move the pointer to a SCREENSHOT-px coordinate. */
+export function moveScreenshotPx(sx: number, sy: number): void {
+  pointer(sx, sy, false);
 }
 
 /** Click at a SCREENSHOT-px coordinate. */
 export function clickScreenshotPx(sx: number, sy: number): void {
-  moveScreenshotPx(sx, sy);
-  pw(["mousedown"]);
-  pw(["mouseup"]);
+  pointer(sx, sy, true);
 }
 
 /** Scroll by dy CSS px at the current pointer position. */
@@ -221,6 +290,9 @@ export function typeText(text: string, opts: { sensitive?: boolean } = {}): void
 /** Press a single key chord, e.g. "Enter" or "ctrl+c". */
 export function pressKey(chord: string): void {
   const { key, mods } = parseKeyChord(chord);
+  // With one modifier the three short steps take less time than run-code, which
+  // waits half a second for the page to settle.
+  if (mods.length > 1 && runCode(chordCode(key, mods))) return;
   for (const m of mods) pw(["keydown", m]);
   pw(["press", key]);
   for (const m of mods.slice().reverse()) pw(["keyup", m]);

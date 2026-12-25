@@ -3,8 +3,8 @@
 //
 // PUBLIC repo: fixtures use placeholder ids/passwords only — no real secrets.
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -24,6 +24,8 @@ import {
   type Box,
 } from "../src/ocr";
 import {
+  chordCode,
+  pointerCode,
   parseKeyChord,
   normalizeKeyName,
   parseEvalResult,
@@ -33,7 +35,7 @@ import {
 } from "../src/pw";
 import { sanitizeSessionName, defaultSessionName, resolveSessionName } from "../src/session";
 import { needsShiftWarning, shiftChars, type, ShiftMangleError } from "../src/screen";
-import { pickPasswordField, homeScreenPresent } from "../src/connect";
+import { pickPasswordField, homeScreenPresent, remoteScreenPresent } from "../src/connect";
 import { buildParser, type CliDeps } from "../bin/rustdesk-skill";
 
 // --- password store ---
@@ -232,6 +234,19 @@ describe("homeScreenPresent", () => {
   });
 });
 
+describe("remoteScreenPresent", () => {
+  const box = (text: string): Box => ({ text, conf: 1, x: 0, y: 0, w: 10, h: 10 });
+  test("true for anything that is not RustDesk's own", () => {
+    expect(remoteScreenPresent([box("新しいタブ")])).toBe(true);
+  });
+  test("false for an empty screen, home, the dialog, and while connecting", () => {
+    expect(remoteScreenPresent([])).toBe(false);
+    for (const text of ["リモートID", "パスワードが必要です", "接続中...", "Connecting...", "RustDesk"]) {
+      expect(remoteScreenPresent([box(text), box("OK")])).toBe(false);
+    }
+  });
+});
+
 // --- shift-mangling guard ---
 
 describe("type shift-warning", () => {
@@ -256,6 +271,153 @@ describe("type shift-warning", () => {
       delete process.env.RDS_PW_BIN;
       delete process.env.RDS_SESSION_NAME;
     }
+  });
+});
+
+// --- batched gestures: the run-code sources, run against a page that takes notes ---
+
+describe("batched gestures", () => {
+  async function perform(code: string, fail?: string, dpr: unknown = 2): Promise<{ steps: string[]; error?: string }> {
+    const steps: string[] = [];
+    const step = (name: string) => async (...args: unknown[]) => {
+      steps.push([name, ...args].join(" "));
+      if (steps.at(-1) === fail) throw new Error(`failed: ${fail}`);
+    };
+    const page = {
+      evaluate: async () => dpr,
+      waitForTimeout: step("wait"),
+      mouse: { move: step("move"), down: step("down"), up: step("up") },
+      keyboard: { down: step("keydown"), press: step("press"), up: step("keyup") },
+    };
+    try {
+      await new Function(`return (${code})`)()(page);
+      return { steps };
+    } catch (e) {
+      return { steps, error: (e as Error).message };
+    }
+  }
+
+  test("a click converts to CSS px and holds the button for a moment", async () => {
+    expect(await perform(pointerCode(1001, 600, true))).toEqual({ steps: ["move 501 300", "wait 50", "down", "wait 50", "up"] });
+  });
+  test("a move does not click; an unknown pixel ratio is 1", async () => {
+    expect(await perform(pointerCode(10, 20, false), undefined, null)).toEqual({ steps: ["move 10 20"] });
+  });
+  test("the button is released when the press fails", async () => {
+    const { steps, error } = await perform(pointerCode(0, 0, true), "down");
+    expect(steps.at(-1)).toBe("up");
+    expect(error).toBe("failed: down");
+  });
+  test("a coordinate that is no number moves nothing", async () => {
+    expect(await perform(pointerCode(NaN, 4, true))).toEqual({ steps: [], error: "not a coordinate: NaN, 2" });
+  });
+  test("a chord holds its modifiers around the key", async () => {
+    expect(await perform(chordCode("k", ["Control", "Shift"]))).toEqual({
+      steps: ["keydown Control", "keydown Shift", "wait 50", "press k", "wait 50", "keyup Shift", "keyup Control"],
+    });
+  });
+  test("every modifier that went down goes up, whatever fails", async () => {
+    const pressed = await perform(chordCode("nokey", ["Control", "Shift"]), "press nokey");
+    expect(pressed.steps.slice(-2)).toEqual(["keyup Shift", "keyup Control"]);
+    expect(pressed.error).toBe("failed: press nokey");
+    const second = await perform(chordCode("k", ["Control", "Shift"]), "keydown Shift");
+    expect(second.steps).toEqual(["keydown Control", "keydown Shift", "keyup Shift", "keyup Control"]);
+    const up = await perform(chordCode("k", ["Control", "Shift"]), "keyup Shift");
+    expect(up.steps.at(-1)).toBe("keyup Control");
+    expect(up.error).toBe("failed: keyup Shift");
+  });
+  test("a key is data, not code", async () => {
+    const key = '"); page.mouse.down(); ("';
+    expect((await perform(chordCode(key, ["Alt"]))).steps).toContain(`press ${key}`);
+  });
+});
+
+// --- whole commands, with stand-ins for playwright-cli and python (no browser, no OCR) ---
+
+describe.skipIf(process.platform === "win32")("programs a command starts", () => {
+  let dir: string;
+  let saved: NodeJS.ProcessEnv;
+  const shim = join(import.meta.dir, "../rs/parity/shim.mjs");
+  const cli = join(import.meta.dir, "../bin/rustdesk-skill.ts");
+  const box = (text: string, y1: number) => ({ text, confidence: 1, x1: 100, y1, x2: 200, y2: y1 + 20 });
+  const HOME = { boxes: [box("Remote ID", 100)] };
+  const DIALOG = { boxes: [box("Password Required", 100), box("Password", 200), box("OK", 300)] };
+  const REMOTE = { boxes: [box("Files", 100)] };
+
+  function run(args: string[], env: Record<string, string>) {
+    const res = Bun.spawnSync(["bun", cli, ...args], {
+      cwd: dir,
+      env: { ...process.env, RDS_SESSION_NAME: "test-session", ...env },
+    });
+    const log = join(dir, "calls.log");
+    const calls = (existsSync(log) ? readFileSync(log, "utf8") : "").split("\n").filter((l) => /^(pw|ocr) /.test(l));
+    return { code: res.exitCode, out: res.stdout.toString(), err: res.stderr.toString(), calls };
+  }
+  const subs = (calls: string[]) => calls.filter((l) => l.startsWith("pw ")).map((l) => /^pw "-s=[^"]*" "([^"]*)"/.exec(l)?.[1]);
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "rds-calls-"));
+    saved = { ...process.env };
+    const python = join(dir, "python");
+    writeFileSync(python, `#!/bin/sh\nexec node "${shim}" ocr "$@"\n`);
+    chmodSync(python, 0o755);
+    Object.assign(process.env, {
+      PARITY_LOG: join(dir, "calls.log"),
+      RDS_CONFIG_DIR: join(dir, "config"),
+      RDS_SESSION_DIR: join(dir, "session"),
+      RDS_PW_BIN: `node ${shim} pw`,
+      RDS_PYTHON: python,
+      RDS_OCR: "paddle",
+    });
+  });
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a click, a move and a chord are one playwright-cli process each", () => {
+    for (const args of [["click-xy", "10", "20"], ["move", "10", "20"], ["key", "ctrl+shift+k"]]) {
+      expect(subs(run(args, {}).calls)).toEqual(["run-code"]);
+      rmSync(join(dir, "calls.log"));
+    }
+  });
+
+  test("without run-code the single steps are taken", () => {
+    const old = JSON.stringify({ "run-code": { code: 1, err: "Unknown command: run-code\n" } });
+    const { code, calls } = run(["click-xy", "10", "20"], { PARITY_PW: old });
+    expect(code).toBe(0);
+    expect(subs(calls)).toEqual(["run-code", "screenshot", "eval", "mousemove", "mousedown", "mouseup"]);
+  });
+
+  test("a batch that failed is not taken again in steps", () => {
+    const { code, calls } = run(["click-xy", "10", "20"], { PARITY_PW: JSON.stringify({ "run-code": { code: 1, out: "### Error\nclosed\n" } }) });
+    expect(code).toBe(1);
+    expect(subs(calls)).toEqual(["run-code"]);
+  });
+
+  test("the derived session name is noted once per command", () => {
+    const old = JSON.stringify({ "run-code": { code: 1, err: "Unknown command: run-code\n" } });
+    const { err } = run(["click-xy", "10", "20"], { RDS_SESSION_NAME: "", PARITY_PW: old });
+    expect(err.match(/RDS_SESSION_NAME not set/g)).toHaveLength(1);
+  });
+
+  test("connect waits for a late password dialog and for the remote screen", () => {
+    const { out, calls } = run(["connect", "123456789", "<password>"], {
+      PARITY_OCR: JSON.stringify([HOME, {}, HOME, {}, DIALOG, DIALOG, REMOTE]),
+    });
+    expect(JSON.parse(out)).toMatchObject({ connected: true, note: "password dialog handled" });
+    expect(calls.some((l) => l.includes('"type" "<password>"'))).toBe(true);
+  });
+
+  test("connect stops waiting when the remote screen shows, or the time is over", () => {
+    const shown = run(["connect", "123456789", "<password>"], { PARITY_OCR: JSON.stringify([{}, {}, REMOTE]) });
+    expect(JSON.parse(shown.out)).toMatchObject({ connected: true, note: "no password dialog observed" });
+    expect(shown.calls.filter((l) => l.startsWith("ocr "))).toHaveLength(4);
+    rmSync(join(dir, "calls.log"));
+    const over = run(["connect", "123456789", "<password>"], { PARITY_OCR: JSON.stringify([HOME]), RDS_CONNECT_WAIT_MS: "0" });
+    expect(JSON.parse(over.out)).toMatchObject({ connected: false, note: "no password dialog observed" });
+    expect(over.calls.filter((l) => l.startsWith("ocr "))).toHaveLength(4);
   });
 });
 
@@ -300,6 +462,26 @@ describe("session name", () => {
     delete process.env.RDS_SESSION_NAME;
     // bun test runs non-interactively, so this returns the derived default.
     expect(resolveSessionName().length).toBeGreaterThan(0);
+  });
+
+  test("the default is derived once per folder; RDS_SESSION_NAME still wins", () => {
+    delete process.env.RDS_SESSION_NAME;
+    const cwd = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), "rds-name-"));
+    const note = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      process.chdir(dir);
+      const first = resolveSessionName();
+      expect(resolveSessionName()).toBe(first);
+      expect(note).toHaveBeenCalledTimes(1);
+      process.env.RDS_SESSION_NAME = "pinned";
+      expect(resolveSessionName()).toBe("pinned");
+    } finally {
+      delete process.env.RDS_SESSION_NAME;
+      process.chdir(cwd);
+      note.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

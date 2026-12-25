@@ -20,6 +20,9 @@ use crate::session;
 
 pub const RUSTDESK_WEB_URL: &str = "https://rustdesk.com/web/";
 
+/// `HOLD_MS`: the pause between the parts of a batched gesture.
+const HOLD_MS: u32 = 50;
+
 pub struct PwResult {
     pub status: i32,
     pub stdout: String,
@@ -239,7 +242,7 @@ pub fn coerced(value: &Json) -> R<f64> {
 }
 
 /// `screenshotToCss(sx, sy, pngW, pngH, vpW, vpH)` for numbers
-/// (`move_screenshot_px` does it for any viewport).
+/// (`pointer` does it for any viewport).
 #[cfg(test)]
 pub fn screenshot_to_css(sx: f64, sy: f64, png_w: f64, png_h: f64, vp_w: f64, vp_h: f64) -> (f64, f64) {
     let scale_x = if vp_w > 0.0 && png_w > 0.0 { vp_w / png_w } else { 1.0 };
@@ -260,8 +263,57 @@ pub fn coordinate(run: &Run, x: f64) -> R<String> {
     js::number(x).ok_or(Stop::HandBack)
 }
 
-/// `moveScreenshotPx(sx, sy)`
-pub fn move_screenshot_px(run: &mut Run, sx: f64, sy: f64) -> R<()> {
+/// `pointerCode(sx, sy, click)`, of the coordinates as text
+fn pointer_code(sx: &str, sy: &str, click: bool) -> String {
+    let mv = format!(
+        "const d = await page.evaluate(() => window.devicePixelRatio) || 1; \
+         const x = Math.round({sx} / d), y = Math.round({sy} / d); \
+         if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('not a coordinate: ' + x + ', ' + y); \
+         await page.mouse.move(x, y);"
+    );
+    if !click {
+        return format!("async page => {{ {mv} }}");
+    }
+    format!("async page => {{ {mv} await page.waitForTimeout({HOLD_MS}); try {{ await page.mouse.down(); await page.waitForTimeout({HOLD_MS}); }} finally {{ await page.mouse.up(); }} }}")
+}
+
+/// `chordCode(key, mods)`
+fn chord_code(key: &str, mods: &[&str]) -> String {
+    let mods: Vec<String> = mods.iter().map(|m| js::json_string(m)).collect();
+    format!(
+        "async page => {{ const held = []; let failed; \
+         try {{ for (const m of [{}]) {{ held.unshift(m); await page.keyboard.down(m); }} \
+         await page.waitForTimeout({HOLD_MS}); await page.keyboard.press({}); await page.waitForTimeout({HOLD_MS}); }} \
+         finally {{ for (const m of held) await page.keyboard.up(m).catch(e => {{ failed = failed || e; }}); }} \
+         if (failed) throw failed; }}",
+        mods.join(","),
+        js::json_string(key)
+    )
+}
+
+/// `runCode(code)`: false only if playwright-cli does not know the command.
+/// The step acts, so `pw` has committed by the time it answers: the single
+/// steps are then taken here, never by a hand-back.
+fn run_code(run: &mut Run, code: &str) -> R<bool> {
+    if run.no_run_code {
+        return Ok(false);
+    }
+    match pw(run, &["run-code", code], false) {
+        Ok(_) => Ok(true),
+        Err(Stop::Exit(_, Some(message))) if ["): ", "\n"].iter().any(|before| message.contains(&format!("{before}Unknown command: run-code"))) => {
+            run.no_run_code = true;
+            Ok(false)
+        }
+        Err(stop) => Err(stop),
+    }
+}
+
+/// `pointer(sx, sy, click)`
+fn pointer(run: &mut Run, sx: f64, sy: f64, click: bool) -> R<()> {
+    let code = pointer_code(&coordinate(run, sx)?, &coordinate(run, sy)?, click);
+    if run_code(run, &code)? {
+        return Ok(());
+    }
     let shot = screenshot_png(run)?;
     let viewport = viewport(run)?;
     let (width, height) = (f64::from(shot.width), f64::from(shot.height));
@@ -276,15 +328,21 @@ pub fn move_screenshot_px(run: &mut Run, sx: f64, sy: f64) -> R<()> {
     let (x, y) = (js::math_round(sx * scale_x), js::math_round(sy * scale_y));
     let (x, y) = (coordinate(run, x)?, coordinate(run, y)?);
     pw(run, &["mousemove", &x, &y], false)?;
+    if click {
+        pw(run, &["mousedown"], false)?;
+        pw(run, &["mouseup"], false)?;
+    }
     Ok(())
+}
+
+/// `moveScreenshotPx(sx, sy)`
+pub fn move_screenshot_px(run: &mut Run, sx: f64, sy: f64) -> R<()> {
+    pointer(run, sx, sy, false)
 }
 
 /// `clickScreenshotPx(sx, sy)`
 pub fn click_screenshot_px(run: &mut Run, sx: f64, sy: f64) -> R<()> {
-    move_screenshot_px(run, sx, sy)?;
-    pw(run, &["mousedown"], false)?;
-    pw(run, &["mouseup"], false)?;
-    Ok(())
+    pointer(run, sx, sy, true)
 }
 
 /// `currentUrl()`: every error is "".
@@ -361,6 +419,9 @@ fn normalize_key_name(key: &str) -> R<String> {
 /// `pressKey(chord)`
 pub fn press_key(run: &mut Run, chord: &str) -> R<()> {
     let (key, mods) = parse_key_chord(chord)?;
+    if mods.len() > 1 && run_code(run, &chord_code(&key, &mods))? {
+        return Ok(());
+    }
     for m in &mods {
         pw(run, &["keydown", m], false)?;
     }

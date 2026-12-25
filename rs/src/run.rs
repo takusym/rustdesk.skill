@@ -60,11 +60,26 @@ pub struct Run<'m> {
     made: Vec<PathBuf>,
     /// `viewport()`'s cache, as in src/pw.ts.
     pub viewport: Option<crate::pw::Viewport>,
+    /// The session name derived from git or the folder, as in src/session.ts.
+    pub session: Option<String>,
+    /// playwright-cli has said it has no `run-code`, as in src/pw.ts.
+    pub no_run_code: bool,
 }
 
 impl<'m> Run<'m> {
     pub fn new(machine: &'m Machine) -> Run<'m> {
-        Run { machine, live: false, stdout: Vec::new(), stderr: Vec::new(), strict: false, stdout_failed: None, made: Vec::new(), viewport: None }
+        Run {
+            machine,
+            live: false,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            strict: false,
+            stdout_failed: None,
+            made: Vec::new(),
+            viewport: None,
+            session: None,
+            no_run_code: false,
+        }
     }
 
     pub fn is_live(&self) -> bool {

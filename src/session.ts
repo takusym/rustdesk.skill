@@ -89,6 +89,9 @@ function upsertEnvLocal(key: string, value: string): string {
   return p;
 }
 
+/** The derived default, per cwd: git is asked, and the note printed, once per process. */
+const derived = new Map<string, string>();
+
 /**
  * Resolve the session name for this process.
  *   env (RDS_SESSION_NAME / .env.local) → interactive guided default → derived
@@ -97,6 +100,9 @@ function upsertEnvLocal(key: string, value: string): string {
 export function resolveSessionName(): string {
   const env = process.env.RDS_SESSION_NAME?.trim();
   if (env) return sanitizeSessionName(env);
+
+  const known = derived.get(process.cwd());
+  if (known) return known;
 
   const def = defaultSessionName();
 
@@ -111,6 +117,7 @@ export function resolveSessionName(): string {
       `[rustdesk-skill] RDS_SESSION_NAME not set; using "${def}" (from git/cwd). ` +
         "Set RDS_SESSION_NAME in ./.env.local or inline to pin it.",
     );
+    derived.set(process.cwd(), def);
     return def;
   }
 
