@@ -22,6 +22,8 @@ import { clickScreenshotPx, pressKey, typeText } from "./pw";
 import {
   getPassword,
   loadPasswords,
+  NoPasswordError,
+  readVaultPassword,
   resolvePassword,
   setPassword,
 } from "./passwords";
@@ -31,6 +33,8 @@ const RECENT_LIMIT = 20;
 export interface ConnectOptions {
   id: string;
   pw?: string;
+  vault?: string;
+  vaultField?: string;
   rememberPassword?: boolean;
   fresh?: boolean; // --new
 }
@@ -107,7 +111,7 @@ export function pickPasswordField(boxes: Box[], title?: Box): Box | undefined {
  * Handle the password dialog: click the field, type the password (local UI → no
  * mangling), optionally tick 記憶する, click OK.
  */
-export function handlePasswordDialog(pw: string, remember: boolean): boolean {
+export function handlePasswordDialog(pw: string, remember: boolean, sensitive = false): boolean {
   const boxes = ocr();
   if (!passwordDialogPresent(boxes)) return false;
 
@@ -125,7 +129,7 @@ export function handlePasswordDialog(pw: string, remember: boolean): boolean {
     const c = boxCenter(title);
     clickScreenshotPx(c.x, c.y + Math.max(40, title.h * 2));
   }
-  typeText(pw); // local dialog — direct typing is reliable
+  typeText(pw, { sensitive }); // local dialog — direct typing is reliable
 
   if (remember) {
     const chk = findAny(boxes, ["記憶する", "Remember", "Remember password"]);
@@ -174,20 +178,27 @@ export function detectConnected(): boolean {
 }
 
 /**
- * Full connect flow. Resolves the password (arg → remembered → error), drives the
+ * Full connect flow. Resolves the password from the chosen source, drives the
  * UI, optionally remembers the password, and records the id in recents.
  */
 export function connect(opts: ConnectOptions): ConnectResult {
-  const store = loadPasswords();
+  if (opts.vault !== undefined && (opts.pw !== undefined || opts.rememberPassword)) {
+    throw new NoPasswordError("Use --vault on its own to read the password from Vault for this connection.");
+  }
+  if (opts.vaultField !== undefined && opts.vault === undefined) {
+    throw new NoPasswordError("--vault-field requires --vault.");
+  }
   // Resolve password up-front so we fail fast before touching the UI.
-  const pw = resolvePassword(opts.id, opts.pw, store);
+  const pw = opts.vault !== undefined
+    ? readVaultPassword(opts.vault, opts.vaultField)
+    : resolvePassword(opts.id, opts.pw, loadPasswords());
 
   ensureSession(opts.fresh);
   enterId(opts.id);
   triggerConnect();
 
   // The dialog may take a moment; we attempt once (callers can re-run connect).
-  const handled = handlePasswordDialog(pw, !!opts.rememberPassword);
+  const handled = handlePasswordDialog(pw, !!opts.rememberPassword, opts.vault !== undefined);
 
   if (opts.rememberPassword) setPassword(opts.id, pw);
   recordRecent(opts.id);

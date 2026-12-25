@@ -94,11 +94,13 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
     .usage("$0 <command> [options]   (alias: rds)")
     .command(
       ["connect <id> [pw]", "c <id> [pw]"],
-      "Connect to a RustDesk remote by ID. Omit pw to use the remembered one.",
+      "Connect by RustDesk ID with a supplied, remembered, or Vault password.",
       (y) =>
         y
           .positional("id", { type: "string", describe: "RustDesk remote ID" })
           .positional("pw", { type: "string", describe: "Password (omit to use remembered)" })
+          .option("vault", { type: "string", describe: "Read the password from a HashiCorp Vault KV path" })
+          .option("vault-field", { type: "string", describe: "Vault field name (default: password)" })
           .option("remember-password", { type: "boolean", default: false, describe: "Save pw for this id" })
           .option("new", { type: "boolean", default: false, describe: "Force a fresh connection" }),
       (a) =>
@@ -106,6 +108,8 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
           const res = deps.connect({
             id: String(a.id),
             pw: a.pw as string | undefined,
+            ...(a.vault !== undefined ? { vault: a.vault } : {}),
+            ...(a["vault-field"] !== undefined ? { vaultField: a["vault-field"] } : {}),
             rememberPassword: a["remember-password"] as boolean,
             fresh: a["new"] as boolean,
           });
@@ -128,7 +132,7 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
       (y) =>
         y
           .option("json", { type: "boolean", default: false })
-          .option("lang", { type: "string", default: "ja,en" })
+          .option("lang", { type: "string", default: process.env.RDS_OCR_LANG?.trim() || "ja,en" })
           .option("ocr", { choices: ["paddle", "vision"] as const, describe: "OCR backend" }),
       (a) =>
         guard(() => {
@@ -156,7 +160,7 @@ export function buildParser(argv: string[], deps: CliDeps = realDeps) {
           .option("nth", { type: "number", describe: "1-based index when ambiguous" })
           .option("contains", { type: "boolean", default: false, describe: "Substring match" })
           .option("ocr", { choices: ["paddle", "vision"] as const })
-          .option("lang", { type: "string", default: "ja,en" }),
+          .option("lang", { type: "string", default: process.env.RDS_OCR_LANG?.trim() || "ja,en" }),
       (a) =>
         guard(() => {
           const box = deps.clickText(String(a.text), {

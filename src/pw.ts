@@ -37,9 +37,20 @@ import { resolveSessionName } from "./session";
 function pwCmd(): { cmd: string; prefix: string[] } {
   const raw = process.env.RDS_PW_BIN?.trim();
   if (raw) {
+    if (Bun.which(raw)) return { cmd: raw, prefix: [] };
     const parts = raw.split(/\s+/);
     return { cmd: parts[0], prefix: parts.slice(1) };
   }
+
+  const installed = Bun.which("playwright-cli");
+  // Windows npm can expose only a batch shim, which spawnSync cannot run directly.
+  if (installed && !(process.platform === "win32" && /\.(cmd|bat|ps1)$/i.test(installed))) {
+    return { cmd: installed, prefix: [] };
+  }
+  const bunx = Bun.which("bunx");
+  if (bunx) return { cmd: bunx, prefix: ["@playwright/cli"] };
+  const bun = Bun.which("bun");
+  if (bun) return { cmd: bun, prefix: ["x", "@playwright/cli"] };
   return { cmd: "playwright-cli", prefix: [] };
 }
 
@@ -64,7 +75,7 @@ export class PwNotFoundError extends Error {}
  * Run a raw @playwright/cli command, scoped to the resolved session. Throws on
  * non-zero unless opts.allowFail.
  */
-export function pw(args: string[], opts: { allowFail?: boolean } = {}): PwResult {
+export function pw(args: string[], opts: { allowFail?: boolean; sensitive?: boolean } = {}): PwResult {
   const { cmd, prefix } = pwCmd();
   const session = resolveSessionName();
   const full = [...prefix, `-s=${session}`, ...args];
@@ -88,6 +99,9 @@ export function pw(args: string[], opts: { allowFail?: boolean } = {}): PwResult
     stderr: res.stderr ?? "",
   };
   if (!opts.allowFail && out.status !== 0) {
+    if (opts.sensitive) {
+      throw new Error(`playwright-cli ${args[0]} failed while entering the password (exit ${out.status})`);
+    }
     throw new Error(
       `playwright-cli ${args[0]} failed (exit ${out.status}): ${out.stderr || out.stdout || res.error?.message || "unknown error"}`,
     );
@@ -200,8 +214,8 @@ export function scroll(dy: number): void {
 }
 
 /** Type text into the focused field (no shift-mangling protection here — caller decides). */
-export function typeText(text: string): void {
-  pw(["type", text]);
+export function typeText(text: string, opts: { sensitive?: boolean } = {}): void {
+  pw(["type", text], opts);
 }
 
 /** Press a single key chord, e.g. "Enter" or "ctrl+c". */

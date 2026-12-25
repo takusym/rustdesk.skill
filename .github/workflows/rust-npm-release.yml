@@ -1,0 +1,194 @@
+# Builds the Rust `rustdesk-skill` binary for every platform, packs it together
+# with the TypeScript the package ships, checks on Linux x64, macOS arm64 and
+# Windows x64 that the binary behaves like the TypeScript, and checks on
+# Linux, macOS and Windows (x64 and arm64) that `bun i -g` / `npm i -g` gives
+# working `rustdesk-skill` and `rds` commands.
+#
+# On Linux and macOS the binary answers every command itself in its plain
+# spellings; on Windows it hands every invocation to bin/rustdesk-skill.ts.
+# No case and no smoke line opens a browser or runs OCR: the parity cases
+# talk to stand-ins for playwright-cli, python3, xclip and pbcopy
+# (rs/parity/shim.mjs).
+#
+# A pull request, and a run started by hand with `publish` off, stop there:
+# nothing is published and nothing is tagged. Only a run started by hand on
+# main (Actions → rust-npm-release → Run workflow, branch main) with a
+# `version` and `publish` on publishes, and only after the parity proof and
+# the install test on every platform have passed: the six platform builds as
+# rustdesk-skill@<version>-<platform> first, then rustdesk-skill@<version>
+# itself. `verify` then installs that from npm on every platform and runs it
+# again. With `publish` on in a run on any other branch or tag, nothing is
+# published and the run fails to say so.
+#
+# Publishing without a token (npm trusted publishing) needs a one-time setup
+# on npmjs.com: package → Settings → Trusted Publisher → GitHub Actions,
+# snomiao/rustdesk.skill, workflow rust-npm-release.yml. npm offers it only
+# for a package that already exists, so the first version is published with a
+# token or by hand. npm attaches provenance to every such publish and refuses
+# it unless package.json's `repository` is this repository, so package.json
+# names it.
+#
+# The pipeline lives in https://github.com/snomiao/rustify.
+
+name: rust-npm-release
+
+on:
+  pull_request:
+    # The TypeScript is listed too: once a `parity:` test exists, a change on
+    # either side has to rerun it.
+    paths:
+      - "rs/**"
+      - "**.ts"
+      - "**.tsx"
+      - "**.mts"
+      - "**.cts"
+      - "**.js"
+      - "**.jsx"
+      - "**.mjs"
+      - "**.cjs"
+      - "package.json"
+      - "bun.lock"
+      - ".gitattributes"
+      - ".github/workflows/rust-npm-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, without a leading v. Needed to publish; without it the build takes the version in rs/Cargo.toml."
+        required: false
+        type: string
+      npm_tag:
+        description: "npm dist-tag (latest, beta, ...)"
+        required: false
+        default: latest
+        type: string
+      publish:
+        description: "Publish to npm. Off = build, prove, pack and install-test only."
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  build:
+    uses: snomiao/rustify/.github/workflows/rust-npm-build.yml@releases/v1
+    with:
+      manifest: rs/Cargo.toml
+      bins: rustdesk-skill
+      version: ${{ inputs.version }}
+      npm-tag: ${{ inputs.npm_tag || 'latest' }}
+      # Both commands are the same binary; --help is yargs's, so it goes to
+      # bin/rustdesk-skill.ts. (--version is no use as the check: installed
+      # with bun, yargs cannot find the package and prints "unknown".)
+      smoke: rustdesk-skill --help
+      smoke-expect: Recent remote IDs
+      # The package's own checks of the TypeScript it ships, run in the pack
+      # job before packing, so that nothing is packed, and so nothing is
+      # published, unless they pass. node_modules is never packed.
+      js-build: >-
+        bun install --frozen-lockfile
+        && bun run typecheck
+        && bun test
+      # Rust against TypeScript, on the binaries just built for each of these
+      # platforms: rs/parity/proof.sh checks that rs/parity.json is what
+      # rs/parity.gen.mjs writes, then runs in lanes the comparison, the check
+      # of which cases the binary answers itself, the comparison again with
+      # stdout and stderr on a terminal (not on Windows), and cargo test, which
+      # holds the argument gate against the project's own yargs chain and the
+      # text and number helpers against bun. python3 is there for the
+      # runner's terminal, never for OCR.
+      parity-platforms: '["linux-x64", "darwin-arm64", "win32-x64"]'
+      # A case starts bun, node and a shell several times; on Windows every
+      # program starts slowly.
+      parity-timeout-minutes: 60
+      parity: >-
+        bun install --frozen-lockfile
+        && sh rs/parity/proof.sh "$RUSTIFY_PARITY" "$RUSTIFY_BIN_DIR/rustdesk-skill"
+      # After installing, on every platform. --help and usage errors are
+      # yargs's on every platform. `list` (no recent ids in the smoke test's
+      # empty home), a key chord with an unknown modifier, text that needs
+      # Shift, and `connect` with no password known are answered by the
+      # binary on Linux and macOS before anything would start a browser, and
+      # handed back on Windows.
+      smoke-extra: |
+        [handback] rds --help => Recent remote IDs
+        [handback] rds connect --help => --remember-password
+        [1] [handback] rds => Not enough non-option arguments
+        [1] [handback] rds no-such-command => Unknown argument: no-such-command
+        [native:linux,darwin] [handback:win32] rds list => []
+        [1] [native:linux,darwin] [handback:win32] rds key hyper+x => unknown modifier: hyper
+        [4] [native:linux,darwin] [handback:win32] rds type Secret@1 => shift-requiring chars [S@]
+        [3] [native:linux,darwin] [handback:win32] rustdesk-skill connect 123456789 => no password for id 123456789
+      # On a machine with node and no bun, only what the binary answers itself
+      # works; the rest is TypeScript, which needs bun. On Windows the binary
+      # hands every command back, so there is nothing to run there.
+      smoke-node-only: |
+        [on:linux,darwin] rds list => []
+        [on:linux,darwin] [1] [native] rds key hyper+x => unknown modifier: hyper
+        [on:linux,darwin] [4] [native] rds type Secret@1 => shift-requiring chars [S@]
+        [on:linux,darwin] [3] [native] rustdesk-skill connect 123456789 => no password for id 123456789
+
+  # Only in a run started by hand on main with `publish` on, and only once the
+  # whole build (every platform's binary, the parity proof, the pack and the
+  # install test everywhere) has passed. It publishes the packages the build
+  # packed in this run: the platform builds first, rustdesk-skill last. npm's
+  # trusted publisher can be limited to a GitHub environment but not to a
+  # branch, so the branch is checked here.
+  publish:
+    needs: build
+    if: inputs.publish == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance, no stored token
+    steps:
+      # Without the input the build took the version in rs/Cargo.toml
+      # (0.0.0), and an npm version cannot be published twice.
+      - name: Check that a version was given
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then echo "::error::publishing needs the version input"; exit 1; fi
+          echo "Publishing rustdesk-skill $VERSION"
+      - uses: snomiao/rustify/actions/publish@releases/v1
+
+  # `publish` switched on in a run on another branch or a tag: publish is
+  # skipped, and this fails the run so that the skip is not taken for a
+  # release.
+  publish-off-main:
+    name: publish refused off main
+    if: inputs.publish == true && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::publish is on, but this run is on $REF. rustdesk-skill is published only from main; nothing was published."
+          exit 1
+
+  # The install test again, against npm itself. Keep these lines the same as
+  # the build's.
+  verify:
+    needs: [build, publish]
+    uses: snomiao/rustify/.github/workflows/rust-npm-verify.yml@releases/v1
+    with:
+      smoke: rustdesk-skill --help
+      smoke-expect: Recent remote IDs
+      smoke-extra: |
+        [handback] rds --help => Recent remote IDs
+        [handback] rds connect --help => --remember-password
+        [1] [handback] rds => Not enough non-option arguments
+        [1] [handback] rds no-such-command => Unknown argument: no-such-command
+        [native:linux,darwin] [handback:win32] rds list => []
+        [1] [native:linux,darwin] [handback:win32] rds key hyper+x => unknown modifier: hyper
+        [4] [native:linux,darwin] [handback:win32] rds type Secret@1 => shift-requiring chars [S@]
+        [3] [native:linux,darwin] [handback:win32] rustdesk-skill connect 123456789 => no password for id 123456789
+      # On a machine with node and no bun, only what the binary answers itself
+      # works; the rest is TypeScript, which needs bun. On Windows the binary
+      # hands every command back, so there is nothing to run there.
+      smoke-node-only: |
+        [on:linux,darwin] rds list => []
+        [on:linux,darwin] [1] [native] rds key hyper+x => unknown modifier: hyper
+        [on:linux,darwin] [4] [native] rds type Secret@1 => shift-requiring chars [S@]
+        [on:linux,darwin] [3] [native] rustdesk-skill connect 123456789 => no password for id 123456789

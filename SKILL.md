@@ -14,13 +14,12 @@ RustDesk web client V2 は **Flutter canvas**（DOM 無(な)し）なので、�
 
 ## 必要(ひつよう)なもの（Requirements）
 - **Bun**（実行(じっこう)ランタイム）
-- **`@playwright/cli`**（Microsoft 公式(こうしき)、bin 名(めい) `playwright-cli`）— browser backend。`bun add -g @playwright/cli` で導入(どうにゅう)、または `RDS_PW_BIN="bunx @playwright/cli"` で実行(じっこう)、任意(にんい)の binary を `RDS_PW_BIN` で指定(してい)も可(か)。未(み)導入(どうにゅう)だと `rds` は明確(めいかく)なエラーで止(と)まる。初回(しょかい) `open` で browser が download される場合(ばあい)あり（`RDS_PW_BROWSER=chrome` で system Chrome を使用(しよう)）。
+- **`@playwright/cli`**（Microsoft 公式(こうしき)）— PATH の `playwright-cli` を探(さが)し、見(み)つからなければ `bunx @playwright/cli` または `bun x @playwright/cli` で実行(じっこう)。`RDS_PW_BIN` で上書(うわが)き可(か)。初回(しょかい) `open` で browser が download される場合(ばあい)あり（`RDS_PW_BROWSER=chrome` で system Chrome を使用(しよう)）。
 - **`RDS_SESSION_NAME`**（session 名(めい)・実質(じっしつ)必須(ひっす)）— 各(かく) command は名前付(なまえつ)き session（`-s=<name>`）に browser を紐付(ひもづ)け、連続(れんぞく) command が同(おな)じ tab を再利用(さいりよう)する。`./.env.local` に `RDS_SESSION_NAME=<name>` を書(か)くか inline（`RDS_SESSION_NAME=<name> rds ...`）で指定(してい)。**TTY なら** git repo/branch（無(な)ければ folder 名(めい)）を既定(きてい)値(ち)として提示(ていじ)→編集(へんしゅう)可(か)→`.env.local` に保存(ほぞん)も可(か)。非(ひ)対話(たいわ)時(じ)は既定(きてい)値(ち)を使(つか)い一行(いちぎょう) note を出(だ)す。
-- **OCR backend**（`ocr` / `click` 用(よう)）: macOS は標準(ひょうじゅん)の **Vision**（追加(ついか)不要(ふよう)）、それ以外(いがい)は **PaddleOCR**（`pip install paddleocr`、Python）。`--ocr` / `RDS_OCR` で選択(せんたく)。
+- **OCR backend**（`connect` / `ocr` / `click` 用(よう)）— macOS は **Vision**、それ以外(いがい)は **PaddleOCR**（`python -m pip install -r ocr/requirements.txt`）。PaddleOCR 3.7 以降(いこう)は日本語(にほんご)・英語(えいご)・中国語(ちゅうごくご)に **PP-OCRv6 Medium** を使(つか)い、初回(しょかい)にモデルをダウンロードする。`RDS_PYTHON` で Python のパス、`--ocr` / `RDS_OCR` で backend を指定(してい)。既定(きてい)は `ja,en`。`RDS_OCR_LANG=en` または `RDS_OCR_LANG=zh` で変更(へんこう)できる。`ocr` / `click` の `--lang` が優先(ゆうせん)される。
 
 ## インストール
 ```bash
-bun add -g @playwright/cli                     # browser backend（未(み)導入(どうにゅう)の場合(ばあい)）
 cd rustdesk.skill && bun install && bun link   # rustdesk-skill / rds が PATH に
 echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin（任意(にんい)・TTY なら自動(じどう)提示(ていじ)）
 ```
@@ -28,7 +27,7 @@ echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin�
 ## コマンド
 | コマンド | エイリアス | 説明(せつめい) |
 |---|---|---|
-| `rustdesk-skill connect <id> [pw] [--remember-password] [--new]` | `rds c <id> [pw] ...` | RustDesk web を開(ひら)き `<id>` に接続(せつぞく)。`pw` 指定(してい)で入力(にゅうりょく)、`--remember-password` で `<id>` 用(よう)に保存(ほぞん)。**`pw` 省略(しょうりゃく)で記憶(きおく)済(ず)みパスワードを使用(しよう)**。 |
+| `rustdesk-skill connect <id> [pw] [--remember-password] [--vault <path>] [--new]` | `rds c <id> [pw] ...` | RustDesk web を開(ひら)き `<id>` に接続(せつぞく)。`pw` 指定(してい)で入力(にゅうりょく)、`--remember-password` で保存(ほぞん)。`--vault` は認証(にんしょう)済(ず)みの HashiCorp Vault CLI で KV パスの `password` フィールドを読(よ)む。`--vault-field` でフィールド名(めい)を指定(してい)可(か)。`pw` と `--vault` を省略(しょうりゃく)すると保存済(ほぞんず)みパスワードを使用(しよう)。 |
 | `rds screenshot [file]` | `rds ss` | 現(げん)リモート canvas の PNG。 |
 | `rds ocr [--json] [--lang ja,en]` | | canvas を OCR → `{text, conf, x, y, w, h}` の一覧(いちらん)。 |
 | `rds click "<text>" [--nth N]` | | OCR で `<text>` を探(さが)し中心(ちゅうしん)をクリック。 |
@@ -43,6 +42,7 @@ echo 'RDS_SESSION_NAME=my-session' >> .env.local   # session 名(めい)を pin�
 ```bash
 rds c 123456789 <password> --remember-password      # 接続(せつぞく)＋pw 保存(ほぞん)
 rds c 123456789                                      # 記憶(きおく) pw で再接続(さいせつぞく)
+rds c 123456789 --vault secret/rustdesk/123456789     # Vault から今回(こんかい)の接続用(せつぞくよう)に取得(しゅとく)
 rds ocr --json                                       # 画面(がめん)上(じょう)の全(ぜん)テキスト＋box
 rds click "OK"                                        # 「OK」ボタンをテキストでクリック
 rds click-xy 685 315 && rds type "hello"              # 座標(ざひょう)クリック → 入力(にゅうりょく)
