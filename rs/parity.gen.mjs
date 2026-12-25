@@ -244,6 +244,8 @@ add("runtime: project file: a directory", ["list"], { setup: ["mkdir package.jso
 add("runtime: BUN_OPTIONS", ["list"], { env: { BUN_OPTIONS: "--smol" }, back: "a variable that steers bun" });
 add("runtime: NODE_OPTIONS", ["list"], { env: { NODE_OPTIONS: "" }, back: "a variable that steers bun" });
 add("runtime: BUN_INSTALL is no matter", ["list"], { env: { BUN_INSTALL: "<ROOT>/bun" } });
+add("runtime: NODE_PATH, which pnpm sets, is no matter", ["list"], { env: { NODE_PATH: "<ROOT>/node_modules" } });
+add("runtime: .env sets NODE_PATH", ["list"], { files: { ".env": "NODE_PATH=/x\n" }, back: "bun loads it, and it steers bun" });
 add("runtime: FORCE_COLOR", ["scroll", "5"], { env: { FORCE_COLOR: "1" }, back: "FORCE_COLOR makes console.error red" });
 add("runtime: NO_COLOR on pipes", ["scroll", "5"], { env: { NO_COLOR: "1", RDS_SESSION_NAME: null } });
 add("runtime: LD_LIBRARY_PATH", ["list"], { env: { LD_LIBRARY_PATH: "" }, back: "a variable for the loader that starts bun" });

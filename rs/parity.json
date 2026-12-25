@@ -2169,6 +2169,40 @@
    }
   },
   {
+   "name": "runtime: NODE_PATH, which pnpm sets, is no matter",
+   "args": [
+    "list"
+   ],
+   "env": {
+    "RDS_SESSION_NAME": "parity",
+    "RDS_PW_BIN": "node <REPO>/rs/parity/shim.mjs pw",
+    "NODE_PATH": "<ROOT>/node_modules"
+   },
+   "after": [
+    "cat <ROOT>/calls.log 2>/dev/null || echo '(nothing was started)'"
+   ],
+   "handback": {
+    "win32": "every invocation goes back to the TypeScript on Windows (rs/src/main.rs)"
+   }
+  },
+  {
+   "name": "runtime: .env sets NODE_PATH",
+   "args": [
+    "list"
+   ],
+   "env": {
+    "RDS_SESSION_NAME": "parity",
+    "RDS_PW_BIN": "node <REPO>/rs/parity/shim.mjs pw"
+   },
+   "files": {
+    ".env": "NODE_PATH=/x\n"
+   },
+   "after": [
+    "cat <ROOT>/calls.log 2>/dev/null || echo '(nothing was started)'"
+   ],
+   "handback": "bun loads it, and it steers bun"
+  },
+  {
    "name": "runtime: FORCE_COLOR",
    "args": [
     "scroll",
